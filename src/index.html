@@ -68,7 +68,9 @@ code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .chip:has(:checked){background:var(--soft);border-color:var(--accent)}
 .chip:has(:checked)::before{content:"";width:5px;height:10px;margin:-3px 8px 0 2px;border:solid var(--accent);border-width:0 2.5px 2.5px 0;transform:rotate(42deg)}
 .chip:has(:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+#arts canvas{height:54px;background:#3f7fa3;image-rendering:auto}
 .arts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#arts{grid-template-columns:repeat(3,minmax(0,1fr))}
 .arts button{display:grid;gap:3px;justify-items:center;min-height:0;padding:4px 4px 3px;font-size:12.5px;font-weight:400;line-height:1.2}
 .arts canvas{width:100%;height:44px;padding:5px;border-radius:3px;background:#7cc0e6;object-fit:contain;image-rendering:pixelated}
 .arts [aria-pressed=true]{border-color:var(--accent);background:var(--soft);font-weight:600}
@@ -87,8 +89,11 @@ code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
   </section>
 
   <section class="card" id="s-art">
-    <div class="row" style="justify-content:space-between"><h2>Pixel art</h2><button class="plain" data-art="" data-if="art">Remove</button></div>
-    <div class="arts" id="arts" role="group" aria-label="Pixel art"></div>
+    <div class="row" style="justify-content:space-between"><h2>Pixel art</h2><button class="plain" data-art="" data-if="anyart">Remove</button></div>
+    <div class="lab">Line art</div>
+    <div class="arts" id="arts" role="group" aria-label="Line art"></div>
+    <div class="lab">Solid</div>
+    <div class="arts" id="arts2" role="group" aria-label="Solid pixel art"></div>
     <label class="f" data-if="art all"><span>Made of</span><select id="a-sym" data-k="pic.sym"></select></label>
   </section>
 
@@ -101,7 +106,8 @@ code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
   <section class="card" id="s-pic">
     <h2>Picture</h2>
     <div class="drop" id="drop"><button id="pickBtn">Import a picture</button><span class="hint">Or drop or paste one here.</span><input type="file" id="pickFile" accept="image/*" hidden></div>
-    <p class="hint" data-if="all">Simple logos work best. The picture is built from symbols, so that everyone can see it.</p>
+    <p class="hint" data-if="all">It is built from all the symbols in the font, so everyone can see it. Logos and drawings come out best.</p>
+    <p data-if="all pic" class="hint">A photo needs real colours: <button class="plain" id="real" style="font-size:13px">show it in full colour</button>, on your own goggles only.</p>
     <div data-if="pic" class="f" style="gap:9px">
       <label class="f"><span>Size</span><input type="range" id="p-w" data-k="pic.w" min="3" max="50" step="0.25"></label>
       <label class="f" data-if="all"><span>Built from</span><select id="p-sym" data-k="pic.sym"></select></label>
@@ -121,7 +127,7 @@ code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 
   <section class="card" id="s-style">
     <h2>Style</h2>
-    <div data-if="full" class="f"><span>Lettering</span><div class="row" style="flex-wrap:nowrap"><select id="b-font" data-k="big.font" aria-label="Lettering"><option>Russo One</option><option>Bungee</option><option>Black Ops One</option><option>Racing Sans One</option><option>Press Start 2P</option><option>Permanent Marker</option><option value="blocks">Block letters</option></select><input type="color" id="b-fill" data-k="big.fill" data-if="drawn tint" aria-label="Letter colour"><input type="color" id="b-edge" data-k="big.edge" data-if="drawn tint" aria-label="Outline colour"></div></div>
+    <div data-if="full" class="f"><span>Lettering</span><div class="row" style="flex-wrap:nowrap"><select id="b-font" data-k="big.font" aria-label="Lettering"><option>Russo One</option><option>Bungee</option><option>Black Ops One</option><option>Racing Sans One</option><option>Press Start 2P</option><option>Permanent Marker</option><option value="blocks">Block letters</option><option value="small">Small letters</option></select><input type="color" id="b-fill" data-k="big.fill" data-if="drawn tint" aria-label="Letter colour"><input type="color" id="b-edge" data-k="big.edge" data-if="drawn tint" aria-label="Outline colour"></div></div>
     <label class="f" data-if="drawn"><span>Size</span><input type="range" id="b-grow" data-k="big.grow" min="0.4" max="1.8" step="0.05"></label>
     <label class="f" data-if="drawn"><span>Angle <output id="o-bangle"></output></span><input type="range" id="b-angle" data-k="big.angle" min="-180" max="180" step="5"></label>
     <div class="row" style="flex-wrap:nowrap;align-items:end"><label class="f grow" data-if="blocks"><span>Big text made of</span><select id="b-sym" data-k="big.sym"></select></label><label class="f grow" data-if="all"><span>Frame</span><select id="f-sym" data-k="frame.sym"></select></label></div>
@@ -195,14 +201,21 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
 #view,#lview{display:block;aspect-ratio:var(--ratio,1.7778);width:min(100cqw,100cqh*var(--ratio,1.7778));touch-action:none;cursor:grab;border-radius:4px}#view.held{cursor:grabbing}
 .glass p{font-size:14px;min-height:20px;text-align:center;color:#c3cbb6}
 #warn{color:#ff9d95}
-.looks{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(96px,1fr);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px}
+.kit{display:none;background:var(--panel);border-radius:8px;padding:10px 12px;gap:8px;max-height:218px;overflow-y:auto}
+[data-draw="1"] .kit{display:grid}[data-draw="1"]:not([data-mode=logo]) #looks{display:none}[data-mode=logo] .kit{display:none}
+.kit #tools{gap:6px;position:sticky;top:-10px;background:var(--panel);padding:4px 0;z-index:1}.kit #tools button{min-height:34px;font-size:13px;padding:0 11px}#wipe{margin-left:auto}
+#symbols{display:flex;flex-wrap:wrap;gap:8px 18px}.syms>div{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
+.syms button{min-height:0;padding:2px 3px;background:#3d6b86;border-color:transparent;border-radius:3px}.syms canvas{display:block;width:20px;height:30px}
+.kit [aria-pressed=true],#drawBtn[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+[data-draw="1"] #view{cursor:crosshair}
+.looks{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(86px,1fr);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px}
 .looks button{display:grid;gap:4px;min-height:0;padding:5px 5px 4px;font-size:13px;line-height:1.3;background:var(--panel);scroll-snap-align:start}
 .looks canvas{display:block;width:100%;aspect-ratio:var(--ratio,1.7778);border-radius:3px}
 .looks [aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--soft)}
 </style>
 <main class="stage">
   <div class="glass" id="s-view">
-    <div class="row"><strong>Goggle view</strong><span class="row"><button id="tidy" hidden>Tidy up</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="fresh">Start over</button></span></div>
+    <div class="row"><strong>Goggle view</strong><span class="row"><button id="drawBtn" aria-pressed="false">Draw</button><button id="tidy" hidden>Tidy up</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="fresh">Start over</button></span></div>
     <div class="fit"><canvas id="view" width="1280" height="720" tabindex="0" aria-label="View through the goggles. Click a text to change it, or drag it to move it."></canvas></div>
     <p><span id="note"></span><span id="warn" role="alert"></span></p>
   </div>
@@ -211,6 +224,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
     <div class="fit"><canvas id="lview" width="1280" height="720" aria-label="View through the goggles with your logo. Drag the logo to move it."></canvas></div>
     <p id="l-note"></p>
   </div>
+  <div class="kit" id="kit"><div class="row" id="tools" role="group" aria-label="Drawing tools"></div><div id="symbols"></div></div>
   <div class="looks" id="looks" role="group" aria-label="Presets"></div>
 
 <style>
@@ -229,7 +243,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
   #s-top,#s-mode{order:0;padding:12px 16px}#s-mode{padding-top:0}#l-pic{order:2}#l-font{order:3}#l-export{order:8;position:static}
   #s-view,#l-view{order:1;position:sticky;top:0;z-index:4;border-radius:0;padding:8px 10px;grid-template-rows:auto auto auto;background:var(--stage)}
   .fit{container-type:inline-size}#view,#lview{width:100%;max-height:44vh;width:min(100cqw,44vh*var(--ratio,1.7778))}
-  #s-text{order:2;padding-top:14px}.looks{order:3;padding:14px 16px 4px;grid-auto-columns:132px;background:var(--panel)}
+  #s-text{order:2;padding-top:14px}.looks,.kit{order:3}.kit{border-radius:0;max-height:none}.looks{padding:14px 16px 4px;grid-auto-columns:132px;background:var(--panel)}
   #s-art,#s-info{order:4}#s-pic{order:5}#s-style{order:6}#more{order:7}#s-export{order:8;position:static;padding-bottom:24px!important}
   .card+.card{margin-top:0;border-top:0}.side>.card{padding-top:16px}#more{padding-top:12px}
   #how{position:fixed;inset:0;border:0;border-radius:0}
@@ -245,7 +259,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
       <li><h3>Put your settings back</h3><p>Paste the saved text into the CLI tab and press Enter. If it comes from another Betaflight version than 2026.6, set the drone up by hand instead.</p></li>
       <li data-if="mine"><h3>Load the font</h3><p>Copy the <code>resource</code> folder from the ZIP onto the top level of the goggles' SD card, then restart the goggles.</p></li>
       <li data-if="mono"><h3>Load the font</h3><p>In Configurator's <strong>OSD</strong> tab, open the Font Manager, press Open Font File, pick <code>background.mcm</code>, then Upload Font. If that fails, plug in the battery too.</p></li>
-      <li><h3>Plug in the battery</h3><p>Your text shows in the goggles until you arm. Push the pitch or throttle stick up to hide it earlier. Warnings always stay on top.</p></li>
+      <li><h3>Plug in the battery</h3><p>Your text shows in the goggles until you arm. Push the pitch or throttle stick up to hide it earlier, unless Moving sticks is on. Warnings always stay on top.</p></li>
     </ol>
     <div class="later">
       <div data-if="usb"><h3>New text later</h3><p>No flashing needed. Plug in the USB cable, close Configurator and press <strong>Write to drone</strong>.</p></div>

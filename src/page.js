@@ -19,6 +19,7 @@ const RAILS = [['', 'No frame'], ['8B', 'Solid bars'], ['3D', 'Speed lines'], ['
 // sym and rail are for everyone, the lettering, colours and kind for full colour and analog
 const PRESETS = [
   { id: 'race', name: 'Race day', sym: '8B', rail: '3D', info: ['THR', 'MOTOR', 'RPM', 'VBAT'], font: 'Russo One', fill: '#ffffff', edge: '#10201e', kind: 'check', a: '#ffffff', b: '#10201e' },
+  { id: 'club', name: 'Line art', sym: '--', rail: '', info: [], art: 'bot', sticks: true, font: 'small', fill: '#ffffff', edge: '#10201e', kind: 'none', a: '#ffffff', b: '#10201e' },
   { id: 'power', name: 'Power', sym: '90', rail: '90', info: ['CELL', 'VBAT'], font: 'Black Ops One', fill: '#7dff5a', edge: '#0c2a10', kind: 'hazard', a: '#7dff5a', b: '#0c2a10' },
   { id: 'skulls', name: 'Skulls', sym: '97', rail: '97', info: ['VBAT'], font: 'Permanent Marker', fill: '#ff4a38', edge: '#1c0906', kind: 'hazard', a: '#ff4a38', b: '#1c0906' },
   { id: 'swarm', name: 'Swarm', sym: '9C', rail: '64', info: ['VTX', 'VBAT'], font: 'Racing Sans One', fill: '#ffd21f', edge: '#221a02', kind: 'speed', a: '#ffd21f', b: '#221a02' },
@@ -32,17 +33,20 @@ const images = {}; // id: { url, c (canvas) }
 
 // ---- the design. lines: { id: T for typed text, NAME, or a reading, text, x, y, mid: x is the middle, moved: placed by hand }
 let state, sel = null, result = null, fonts = null, sys = SYSTEMS.hdz, crowded = false;
-const newPicture = id => ({ id, x: sys.cols / 2, y: sys.rows / 2, w: 10, angle: 0, flip: false, look: 'auto', cut: false, invert: false, light: 0, punch: 0, level: 128, dots: false, rim: true, sym: '8B', word: '', moved: false });
+const newPicture = id => ({ id, x: sys.cols / 2, y: sys.rows / 2, w: 10, angle: 0, flip: false, look: 'auto', cut: false, invert: false, light: 0, punch: 0, level: 128, dots: false, rim: true, sym: 'match', word: '', moved: false });
 function start0(video = 'hdz', reach = 'all') {
-  sys = SYSTEMS[video]; state = { v: 1, video, reach, preset: '', font: 'betaflight', always: false, osd: false, turn: 0, frame: { sym: '', kind: 'none', a: '#ffffff', b: '#10201e' }, pic: null, big: { text: 'RACE', from: '', sym: '8B', wide: true, narrow: false, font: 'Russo One', fill: '#ffffff', edge: '#10201e', grow: 1, angle: 0, x: sys.cols / 2, y: 5, h: 5, moved: false }, lines: [{ id: 'T', text: 'TYPE ANYTHING YOU LIKE', x: 0, y: 0, mid: true }] };
+  sys = SYSTEMS[video]; state = { v: 1, video, reach, preset: '', font: 'betaflight', always: false, osd: false, turn: 0, paint: '', sticks: { on: false, y: 12 }, frame: { sym: '', kind: 'none', a: '#ffffff', b: '#10201e' }, pic: null, big: { text: 'RACE', from: '', sym: '8B', wide: true, narrow: false, font: 'Russo One', fill: '#ffffff', edge: '#10201e', grow: 1, angle: 0, x: sys.cols / 2, y: 5, h: 5, moved: false }, lines: [{ id: 'T', text: 'TYPE ANYTHING YOU LIKE', x: 0, y: 0, mid: true }] };
   dress(PRESETS[0]); arrange();
 }
 // A real picture, lettering and sideways text need a font of your own. Analog always has that: the drone draws it into the video
 const full = () => sys.mono || state.reach === 'mine', turnNow = () => full() ? state.turn : 0, frameOn = () => full() ? state.frame.kind !== 'none' : !!state.frame.sym;
-const bigShown = () => state.big.from === 'CRAFT' ? '{CRAFT}' : state.big.from === 'VBAT' ? '{VBAT}V' : state.big.text.trim();
+// The big text can also be an ordinary line of small letters
+const plain = () => full() ? state.big.font === 'small' : state.big.sym === '--';
+const nameText = () => state.big.from === 'CRAFT' ? '{CRAFT}' : state.big.from === 'VBAT' ? '{VBAT}V' : state.big.text.trim();
+const bigShown = () => plain() ? '' : state.big.from === 'CRAFT' ? '{CRAFT}' : state.big.from === 'VBAT' ? '{VBAT}V' : state.big.text.trim();
 // Block letters: the drone draws them itself, so they can follow a reading. Otherwise the big text is part of the picture
-const live = () => !full() || state.big.font === 'blocks' || /\{\w+\}/.test(bigShown());
-const bigNow = () => ({ x: clamp(Math.round(state.big.x), 0, sys.cols - 1), y: clamp(Math.round(state.big.y - 2.5), 0, sys.rows - 5), mid: true, scale: state.big.wide && !state.big.narrow ? 2 : 1, sym: code(state.big.sym), text: live() ? typed(tidy(bigShown()).slice(0, 24), 24) : '' });
+const live = () => !full() || plain() || state.big.font === 'blocks' || /\{\w+\}/.test(bigShown());
+const bigNow = () => ({ x: clamp(Math.round(state.big.x), 0, sys.cols - 1), y: clamp(Math.round(state.big.y - 2.5), 0, sys.rows - 5), mid: true, scale: state.big.wide && !state.big.narrow ? 2 : 1, sym: code(state.big.sym), text: live() ? typed(tidy(bigShown()).slice(0, 24), 24) : '', sticks: state.sticks.on ? state.sticks.y : -1 });
 const linesNow = () => state.lines.map(l => ({ ...l, text: typed(l.text.trim(), LINE_LEN) })).filter(l => l.text).slice(0, LINES);
 const lengthOf = l => formatLine(typed(l.text.trim(), LINE_LEN)).length;
 const glyphs = () => turnNow() ? charactersIn(state.lines).slice(0, 48) : '', budget = () => TILES - glyphs().length;
@@ -52,7 +56,7 @@ const infoLine = id => ({ id, text: (sys.mono && INFO[id][2]) || INFO[id][1], x:
 const isInfo = l => l.id in INFO;
 // Keeps the lines in order: the name, what was typed, then the readings. ids: the readings to show
 function setLines({ rows, ids }) {
-  const old = state.lines, typedOld = old.filter(l => l.id === 'T'), b = state.big, name = b.from === 'VBAT' && b.text.trim();
+  const old = state.lines, typedOld = old.filter(l => l.id === 'T'), b = state.big, name = plain() ? nameText() : b.from === 'VBAT' && b.text.trim();
   state.lines = [
     ...name ? [{ x: 0, y: 0, mid: true, ...old.find(l => l.id === 'NAME'), id: 'NAME', text: tidy(name) }] : [],
     ...rows ? rows.slice(0, LINES).map((t, i) => ({ x: 0, y: 0, mid: true, ...typedOld[i], id: 'T', text: tidy(t).slice(0, LINE_LEN) })) : typedOld,
@@ -60,10 +64,13 @@ function setLines({ rows, ids }) {
   ];
 }
 // Pixel art is a picture that comes with the page. For everyone, the drone shows its characters one by one
-const artOf = p => p && p.id.startsWith('art-') ? ART[p.id.slice(4)] : null, artNow = () => full() ? null : artOf(state.pic);
+const artOf = p => p && p.id.startsWith('art-') ? ART[p.id.slice(4)] : null, artNow = () => { const a = artOf(state.pic); return full() && !a?.line ? null : a; };
 function dress(p) {
   const { big } = state; state.preset = p.id; Object.assign(big, { sym: p.sym, wide: !p.slim, from: p.from || (big.from === 'CRAFT' ? 'CRAFT' : ''), font: p.font, fill: p.fill, edge: p.edge, grow: 1, angle: 0 });
-  state.frame = { sym: p.rail, kind: p.kind, a: p.a, b: p.b }; state.turn = 0; unmove(); setLines({ ids: artOf(state.pic) ? [] : p.info });
+  state.frame = { sym: p.rail, kind: p.kind, a: p.a, b: p.b }; state.turn = 0; state.sticks.on = !!p.sticks && sys.rows > 13;
+  // A preset can bring pixel art along. It leaves with the preset, unless it was picked by hand
+  if (p.art && (!state.pic || artOf(state.pic) && !artOf(state.pic).line)) state.pic = { ...newPicture('art-' + p.art), sym: 'art', loan: true }; else if (!p.art && state.pic?.loan) state.pic = null;
+  unmove(); setLines({ ids: artOf(state.pic) ? [] : p.info });
 }
 const unmove = () => { state.big.moved = false; state.lines.forEach(l => { l.moved = false; }); if (state.pic) state.pic.moved = false; }, anyMoved = () => state.big.moved || state.lines.some(l => l.moved) || !!state.pic?.moved;
 
@@ -79,16 +86,13 @@ function arrange() {
   const slim = shown && blocks ? bigText({ ...bigNow(), scale: 1 }, cols, rows).width + 2 : 0; b.narrow = side && slim <= room;
   if (shown && !blocks && !b.moved) b.h = Math.max(.8, Math.min(tall[side ? 1 : 0] * b.grow, (side ? room : cols - 2) / spread())); else if (!blocks && b.moved) b.h = clamp(b.h, .8, 9);
   const inside = b.narrow || !blocks, column = Math.max(widest, !shown || b.moved || !inside ? 0 : blocks ? slim : Math.min(room, b.h * spread())), mid = side ? clamp(cols - 1 - Math.ceil(column / 2), cols >> 1, Math.round(cols * .8)) : cols >> 1;
-  const tallArt = art ? sys.mono ? 7 : art.rows.length : 0, groups = [shown && !b.moved ? blocks ? 5 : Math.ceil(b.h) : 0, free.filter(l => !isInfo(l)).length, tallArt, free.filter(isInfo).length], need = groups.reduce((a, n) => a + n, 0), space = rows - 2 * edge;
-  let gaps = clamp(space - need, 0, groups.filter(Boolean).length - 1), y = edge + Math.max(0, Math.floor((space - need - gaps) / 2)); const gap = () => { if (gaps > 0) { gaps--; y++; } };
-  if (groups[0]) { b.x = side && inside ? mid : cols / 2; b.y = y + groups[0] / 2; y += groups[0]; gap(); }
-  for (const kind of [l => !isInfo(l), isInfo]) { const list = free.filter(kind); for (const l of list) { l.mid = true; l.x = mid; l.y = Math.min(y++, rows - 1); } if (list.length) gap();
-    // The pixel art goes between the text and the readings, a little smaller if there is no room
-    if (art && kind !== isInfo) { const p = state.pic, h = full() ? clamp(tallArt + space - need, 3, tallArt) : tallArt; p.w = full() ? h * art.rows[0].length / art.rows.length * sys.H / sys.W / sys.par / 1.5 : art.rows[0].length; p.x = cols / 2; p.y = y + h / 2; y += h; gap(); }
-  }
+  // From top to bottom. As small letters, the name goes above the pixel art and the other text below it
+  const line = l => { l.mid = true; l.x = mid; l.y = Math.min(y++, rows - 1); }, texts = list => ({ n: list.length, put: () => list.forEach(line) }), typedOnes = free.filter(l => !isInfo(l)), names = art && plain() ? typedOnes.filter(l => l.id === 'NAME') : [];
+  const parts = [{ n: shown && !b.moved ? blocks ? 5 : Math.ceil(b.h) : 0, put: n => { b.x = side && inside ? mid : cols / 2; b.y = y + n / 2; y += n; } }, texts(names.length ? names : typedOnes), { n: art ? art.line || !sys.mono ? art.rows.length : 7 : 0, put: n => { const p = state.pic, w = art.rows[0].length; if (full() && !art.line) n = clamp(n + space - need, 3, n); p.w = full() && !art.line ? n * w / art.rows.length * sys.H / sys.W / sys.par / 1.5 : w; p.x = cols / 2; p.y = y + n / 2; y += n; } }, texts(names.length ? typedOnes.filter(l => l.id !== 'NAME') : []), texts(free.filter(isInfo)), { n: state.sticks.on ? 5 : 0, put: n => { state.sticks.y = clamp(y, 0, rows - n); y += n; } }].filter(p => p.n);
+  const need = parts.reduce((a, p) => a + p.n, 0), space = rows - 2 * edge; let gaps = clamp(space - need, 0, parts.length - 1), y = edge + Math.max(0, Math.floor((space - need - gaps) / 2)); for (const p of parts) { p.put(p.n); if (gaps > 0) { gaps--; y++; } }
   // Too much for the radio link: first narrower letters, then no frame
   state.frame.off = false; if (artNow()) { const fits = () => linkLoad(perRow(screenCodes(lettersOnly().base, cols, rows, linesNow(), 0, '', undefined, bigNow()), cols, rows)).ok; if (!fits()) b.narrow = true; if (!fits()) state.frame.off = true; }
-  crowded = need > space && !(art && full()); if (beside) fitPicture();
+  crowded = need > space && !(art && full() && !art.line); if (beside) fitPicture();
 }
 // Gives the picture the largest free place
 function fitPicture() {
@@ -146,6 +150,7 @@ const draw = {
     }
   },
   pic(g, W, H) {
+    if (artNow()) return false; // made of letters
     const p = state.pic, im = p && images[p.id]; if (!im?.c) return false;
     const c = cutOut(im, p.cut), w = p.w * W * sys.par;
     g.translate(p.x * W, p.y * H); g.scale(1 / sys.par, 1); g.rotate(p.angle * Math.PI / 180); if (p.flip) g.scale(-1, 1);
@@ -248,25 +253,41 @@ function paint() {
   vg.imageSmoothingEnabled = !sys.mono; vg.drawImage(sheet, sys.at[0], sys.at[1], w * sys.zoom, h * sys.zoom);
   const b = sel === null ? null : boxOf(boxes(), sel);
   if (b) { const [x0, y0, x1, y1] = toView(b); vg.lineWidth = 3; vg.strokeStyle = '#fff'; vg.strokeRect(x0, y0, x1 - x0, y1 - y0); vg.setLineDash([10, 8]); vg.strokeStyle = '#d8381a'; vg.strokeRect(x0, y0, x1 - x0, y1 - y0); vg.setLineDash([]); if (sel === 'pic' && !artNow() || sel === 'big' && !live()) { vg.fillStyle = '#d8381a'; vg.fillRect(x1 - 13, y1 - 13, 26, 26); vg.strokeStyle = '#fff'; vg.strokeRect(x1 - 13, y1 - 13, 26, 26); } }
+  paintHand();
 }
 const toView = b => b.map((v, i) => sys.at[i & 1] + v * (i & 1 ? sys.H : sys.W) * sys.zoom);
 
 // ---- the screen that everybody can see: nothing but standard letters and symbols
-let inks = null;
+// Everything in the font that can be seen
+const SYMBOLS = [...Array(0x9F).keys()].map(i => i + 1).filter(c => ![0x12, 0x20, 0x72, 0x74, 0x79].includes(c));
+const UNITS = [0x06, 0x07, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x1E, 0x1F, 0x24, 0x71, 0x73, 0x7A, 0x7B, 0x7D, 0x7E, 0x7F, 0x99, 0x9A, 0x9D, 0x9E, 0x9F]; // with letters in them, so they look odd in a picture
+let inks = null, matched = {};
 function lettersOnly() {
   const { cols, rows, W, H } = sys, base = new Uint8Array(cols * rows), rail = state.frame.off ? 0 : code(state.frame.sym), p = state.pic, art = artNow(), px = !art && layer('pic', W, H);
   if (rail) for (const y of [0, rows - 1]) base.fill(rail, y * cols + (rail === BAR ? 2 : 1), (y + 1) * cols - (rail === BAR ? 2 : 1));
   if (px) {
     const word = p.sym === 'word' && tidy(p.word).toUpperCase().replace(/ /g, '') || '@';
-    if (p.sym === 'match') inks ||= COMMON.map(c => [c, inkOf(letterRGBA(letters('hd'), c, 0), W, H)]);
-    const map = p.sym === 'match' ? drawWithLetters(px, cols, rows, W, H, inks, p.level / 510) : drawWithBlocks(px, cols, rows, W, H, p.level, (x, y) => p.sym === 'word' ? word.charCodeAt((x + y) % word.length) : code(p.sym));
+    if (p.sym === 'match') inks ||= [[0, lookOf(null, W, H)], ...SYMBOLS.filter(c => !UNITS.includes(c)).map(c => [c, lookOf(letterRGBA(letters('hd'), c, 0), W, H)])];
+    const map = p.sym === 'match' ? (matched.key === JSON.stringify(p) ? matched : matched = { key: JSON.stringify(p), map: drawWithSymbols(px, cols, rows, W, H, inks) }).map : drawWithBlocks(px, cols, rows, W, H, p.level, (x, y) => p.sym === 'word' ? word.charCodeAt((x + y) % word.length) : code(p.sym));
     (p.sym === '8B' ? closeBars(map, cols) : map).forEach((c, i) => { if (c) base[i] = c; });
   }
-  if (art) { // drawn cell by cell, so it stays exactly as it was made
+  if (art) drawArt(base, art);
+  return { base: addPaint(rail === BAR ? closeBars(base, cols) : base), tiles: [], members: [], unique: 0, look: 'letters' };
+}
+// The drawing: two hex digits for each of 50 × 18 cells. 00: nothing drawn here, 20: erased, whatever is below
+const paintMap = () => { const m = new Uint8Array(PIC_COLS * PIC_ROWS); for (let i = 0; i < state.paint.length / 2; i++) m[i] = parseInt(state.paint.substr(i * 2, 2), 16); return m; };
+const savePaint = m => { state.paint = m.some(v => v) ? [...m].map(v => v.toString(16).padStart(2, '0')).join('') : ''; };
+function addPaint(base) {
+  if (!state.paint) return base; const { cols, rows } = sys, m = paintMap(), own = new Uint8Array(cols * rows); for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) own[y * cols + x] = m[y * PIC_COLS + x];
+  const ends = closeBars(own.map(v => v === 32 ? 0 : v), cols); // a bar gets a neat end where the next cell is empty
+  return own.map((v, i) => v === 32 ? ends[i] : v || base[i] || ends[i]);
+}
+function drawArt(base, art) {
+  const { cols, rows } = sys, p = state.pic;
+  { // drawn cell by cell, so it stays exactly as it was made
     const cells = artCells(art, p.sym === 'art' ? 0 : code(p.sym)), x0 = Math.round(p.x - cells[0].length / 2), y0 = Math.round(p.y - cells.length / 2), map = new Uint8Array(cols * rows);
     cells.forEach((r, y) => r.forEach((c, x) => { const X = x0 + x, Y = y0 + y; if (c && X >= 0 && Y >= 0 && X < cols && Y < rows) map[Y * cols + X] = c; })); closeBars(map, cols).forEach((c, i) => { if (c) base[i] = c; });
   }
-  return { base: rail === BAR ? closeBars(base, cols) : base, tiles: [], members: [], unique: 0, look: 'letters' };
 }
 
 // ---- presets, each drawn with the text of the moment
@@ -281,7 +302,7 @@ function drawLooks() {
     const b = $('looks').children[n], c = b.firstChild, w = c.width = 320, h = c.height = Math.round(320 / sys.ratio), g = c.getContext('2d'), k = w / sys.view[0]; b.setAttribute('aria-pressed', keep.preset === p.id);
     state = clone({ ...keep, pic: artOf(keep.pic) ? keep.pic : null }); dress(p); arrange(); g.drawImage(scene(sys.mono), 0, 0, w, h); g.translate(sys.at[0] * k, sys.at[1] * k);
     const { cols, rows } = sys, W = sys.W * k * sys.zoom, H = sys.H * k * sys.zoom, all = smallLetters(), cw = sys.W, ch = sys.H; if (full()) for (const kind of ['frame', ...state.pic ? ['pic'] : [], 'big']) { g.save(); draw[kind](g, W, H); g.restore(); }
-    screenCodes(full() ? new Uint8Array(cols * rows) : lettersOnly().base, cols, rows, linesNow(), 0, '', undefined, bigNow()).forEach((v, i) => { if (v && v !== 32 && v < 160) g.drawImage(all, v % 16 * cw, (v / 16 | 0) * ch, cw, ch, i % cols * W, (i / cols | 0) * H, W, H); });
+    screenCodes(full() ? (() => { const e = new Uint8Array(cols * rows); if (artNow()) drawArt(e, artNow()); return addPaint(e); })() : lettersOnly().base, cols, rows, linesNow(), 0, '', undefined, bigNow()).forEach((v, i) => { if (v && v !== 32 && v < 160) g.drawImage(all, v % 16 * cw, (v / 16 | 0) * ch, cw, ch, i % cols * W, (i / cols | 0) * H, W, H); });
   });
   state = keep; bigBox = box; crowded = full0;
 }
@@ -293,7 +314,7 @@ async function refresh() {
   if (!fonts) return; if (running) { again = true; return; } running = true; root.dataset.busy = '1';
   try {
     if (!full()) result = lettersOnly();
-    else { const asked = state.video + state.reach, r = await ask('fit', { s: spec(), budget: budget() }); if (asked === state.video + state.reach) result = { ...r, base: Uint8Array.from(r.map, t => t && TILE_BASE + t - 1) }; }
+    else { const asked = state.video + state.reach, r = await ask('fit', { s: spec(), budget: budget() }); if (asked === state.video + state.reach) { result = { ...r, base: Uint8Array.from(r.map, t => t && TILE_BASE + t - 1) }; if (artNow()) drawArt(result.base, artNow()); result.base = addPaint(result.base); } else again = true; }
   } finally { running = false; }
   if (again) { again = false; paint(); return refresh(); }
   paint(); report(); drawLooks(); delete root.dataset.busy; idle.splice(0).forEach(ok => ok());
@@ -301,7 +322,7 @@ async function refresh() {
 let blocked = ''; // why there is no file to be had
 function report() {
   const load = linkLoad(perRow(codesNow(), sys.cols, sys.rows)), max = budget(), many = full() && result.unique > max; root.dataset.load = Math.round(load.load * 100); root.dataset.tiles = `${result.tiles.length} ${result.unique} ${max} ${result.look}`;
-  blocked = sys.mono || load.ok ? '' : load.widest > 49 ? 'One row uses the whole width. The goggles leave such rows out, so make something narrower.' : artNow() ? 'This is too much for the video transmitter. Use a shorter name or fewer lines.' : 'This is too much for the video transmitter. Make the picture smaller.';
+  blocked = sys.mono || load.ok ? '' : load.widest > 49 ? 'One row uses the whole width. The goggles leave such rows out, so make something narrower.' : state.paint ? 'This is too much for the video transmitter. Erase some of it, or make the picture smaller.' : artNow() ? 'This is too much for the video transmitter. Use a shorter name or fewer lines.' : 'This is too much for the video transmitter. Make the picture smaller.';
   $('warn').textContent = blocked; $('note').textContent = blocked ? '' : many ? 'There is more detail than the font can hold, so the picture is simplified.' : sys.mono ? 'Everyone who watches your video sees this.' : full() ? 'Everyone sees the small text. Only goggles with your font see the rest.' : 'Everyone on HDZero sees this.' + (artNow() && state.frame.off && state.frame.sym ? ' The frame is left out, there is no room for it on the radio link.' : '');
   $('get').disabled = $('write').disabled = $('copy').disabled = !!blocked; $('cmds').value = blocked ? '' : commands(design()); $('copyState').textContent = '';
 }
@@ -354,7 +375,7 @@ $('get').onclick = async () => {
   try {
     const r = await findBoard($('board').value); if (!r) { $('board').focus(); return say('There is no flight controller with that name. Pick one from the list.', 'err'); }
     const image = await getImage(r), board = r.target; say('Putting your design in…'); await settled();
-    const hex = writeHex(bake(image, design()), r.parts, r.start), name = `betaflight_2026.6.2_${r.mcu}_${board}_${bigShown().replace(/[^A-Za-z0-9-]+/g, ' ').trim().replace(/ /g, '-') || 'text'}`, files = [[name + '.hex', new TextEncoder().encode(hex)], ...needsFont() ? await fontFiles() : []]; let file = name + '.hex', data = files[0][1];
+    const hex = writeHex(bake(image, design()), r.parts, r.start), name = `betaflight_2026.6.2_${r.mcu}_${board}_${nameText().replace(/[^A-Za-z0-9-]+/g, ' ').trim().replace(/ /g, '-') || 'text'}`, files = [[name + '.hex', new TextEncoder().encode(hex)], ...needsFont() ? await fontFiles() : []]; let file = name + '.hex', data = files[0][1];
     if (hosted || files.length > 1) { for (const f of files) { const p = await pack(f[1]); if (p) f.push(p); } file = name + '.zip'; data = zip(files); }
     await saveFile(file, data); say(`Saved ${file}`, 'ok'); $('howFile').textContent = file.endsWith('zip') ? `Your file is ${file}. Unzip it first.` : `Your file is ${file}.`; how(true);
   } catch (e) { say(whyNot(e), 'err'); } finally { b.disabled = !!blocked; }
@@ -364,7 +385,7 @@ $('howBtn').onclick = () => how(true); $('howClose').onclick = () => { how(false
 
 // ---- the USB cable
 let usb = 'serial' in navigator; try { if (document.featurePolicy?.allowsFeature('serial') === false) usb = false; } catch { /* then it is allowed */ }
-const TROUBLE = { busy: 'The port is in use. Close Betaflight Configurator and try again.', silent: 'The drone did not answer. Close Betaflight Configurator, check the cable and try again.', unplugged: 'The connection was lost. Nothing was saved.', notbf: 'This is not a drone with Betaflight.', noanalog: 'This drone is not set up for analog video, so it has no font to write to. For HDZero, choose HDZero at the top: that font is on the goggles.', nochip: 'The OSD chip did not take it. Plug in the battery too, then try again.', refused: 'The drone refused a line, so nothing was saved. Try again.', firmware: 'This drone does not have the text maker firmware yet. Get the firmware file and flash it once. After that you can write new text from here.' };
+const TROUBLE = { busy: 'The port is in use. Close Betaflight Configurator and try again.', silent: 'The drone did not answer. Close Betaflight Configurator, check the cable and try again.', unplugged: 'The connection was lost. Nothing was saved.', notbf: 'This is not a drone with Betaflight.', noanalog: 'This drone is not set up for analog video, so it has no font to write to. For HDZero, choose HDZero at the top: that font is on the goggles.', nochip: 'The OSD chip did not take it. Plug in the battery too, then try again.', refused: 'The drone refused a line, so nothing was saved. Try again.', sticks: 'This drone has an older version of the firmware, without moving sticks. Nothing was saved. Get the firmware file and flash it once, or switch off Moving sticks.', firmware: 'This drone does not have the text maker firmware yet. Get the firmware file and flash it once. After that you can write new text from here.' };
 async function overCable(job, say = sayText) { let port; try { port = await navigator.serial.requestPort(); } catch { return say(''); } root.dataset.cable = '1'; $('write').disabled = true; try { await job(port); } catch (e) { say(TROUBLE[e.message] || 'The cable did not work. Unplug it, plug it in again and retry.', 'err'); } finally { delete root.dataset.cable; $('write').disabled = !!blocked; } }
 $('write').onclick = () => overCable(async port => {
   await settled(); say('Writing…'); const name = await writeDesign(port, $('cmds').value, (part, n) => say(`Writing${n && ' to ' + n}… ${Math.round(part * 100)}%`)), to = `Written${name && ' to ' + name}. The drone`; say(needsFont() ? to + ' restarts. The picture also needs the new font: get the firmware file, it is in the ZIP.' : to + ' restarts and shows it.', 'ok');
@@ -393,8 +414,8 @@ const redo = save => { arrange(); sync(); changed(save); }; // after a change th
 // Keeps what is known and fills in the rest, so that older designs still open
 function mend(s) {
   if (!s || !SYSTEMS[s.video] || !Array.isArray(s.lines) || !s.big) return null; const keep = [state, sys]; start0(s.video, s.reach === 'mine' ? 'mine' : 'all'); const d = state, num = (v, a, b, f) => Number.isFinite(+v) ? clamp(+v, a, b) : f, has = (list, v) => list.some(o => o[0] === v);
-  const o = { ...d, ...s, reach: d.reach, turn: num(s.turn, 0, 3, 0) | 0, frame: { ...d.frame, ...s.frame }, big: { ...d.big, ...s.big, text: String(s.big.text ?? '').slice(0, 24) }, pic: s.pic ? { ...newPicture(String(s.pic.id)), ...s.pic, word: tidy(String(s.pic.word || '')).slice(0, 16) } : null };
-  if (!has(RAILS, o.frame.sym)) o.frame.sym = ''; if (!has([...BRICKS, ['00']], o.big.sym)) o.big.sym = '8B'; if (!['', 'CRAFT', 'VBAT'].includes(o.big.from)) o.big.from = '';
+  const o = { ...d, ...s, reach: d.reach, turn: num(s.turn, 0, 3, 0) | 0, paint: /^([0-9a-f]{2}){900}$/.test(s.paint) ? s.paint : '', sticks: { on: !!s.sticks?.on, y: num(s.sticks?.y, 0, sys.rows - 5, 0) | 0 }, frame: { ...d.frame, ...s.frame }, big: { ...d.big, ...s.big, text: String(s.big.text ?? '').slice(0, 24) }, pic: s.pic ? { ...newPicture(String(s.pic.id)), ...s.pic, word: tidy(String(s.pic.word || '')).slice(0, 16) } : null };
+  if (!has(RAILS, o.frame.sym)) o.frame.sym = ''; if (!has([...BRICKS, ['00'], ['--']], o.big.sym)) o.big.sym = '8B'; if (!['', 'CRAFT', 'VBAT'].includes(o.big.from)) o.big.from = '';
   o.lines = s.lines.slice(0, 24).map(l => ({ id: l.id in INFO || l.id === 'NAME' ? l.id : 'T', text: tidy(String(l.text ?? '')).slice(0, LINE_LEN), x: num(l.x, 0, sys.cols - 1, 0) | 0, y: num(l.y, 0, sys.rows - 1, 0) | 0, mid: !!l.mid, moved: !!l.moved })); [state, sys] = keep; return o;
 }
 
@@ -403,12 +424,13 @@ const get = k => k.split('.').reduce((o, p) => o?.[p], state), put = (k, v) => {
 function sync() {
   document.querySelectorAll('[data-k]').forEach(e => { const v = get(e.dataset.k); if (v === undefined || v === null) return; if (e.type === 'checkbox') e.checked = v; else if (e.value !== String(v)) e.value = v; });
   for (const [n, v] of [['video', state.video], ['from', state.big.from], ['turn', String(state.turn)], ['always', state.always ? '1' : '0'], ['reach', state.reach]]) document.querySelectorAll(`[name=${n}]`).forEach(r => { r.checked = r.value === v; });
-  const on = { mono: sys.mono, hdz: !sys.mono, pic: !!state.pic && !artOf(state.pic), art: !!artOf(state.pic), full: full(), all: !full(), mine: !sys.mono && full(), blocks: live(), drawn: !live(), tint: full() && !sys.mono, word: !full() && state.pic?.sym === 'word', usb, nousb: !usb }; document.querySelectorAll('[data-if]').forEach(e => { e.hidden = !e.dataset.if.split(' ').every(k => on[k]); });
+  const on = { mono: sys.mono, hdz: !sys.mono, pic: !!state.pic && !artOf(state.pic), art: !!artOf(state.pic) && !artOf(state.pic).line, anyart: !!artOf(state.pic), full: full(), all: !full(), mine: !sys.mono && full(), blocks: live(), drawn: !live(), tint: full() && !sys.mono, word: !full() && state.pic?.sym === 'word', usb, nousb: !usb }; document.querySelectorAll('[data-if]').forEach(e => { e.hidden = !e.dataset.if.split(' ').every(k => on[k]); });
   const rows = state.lines.filter(l => l.id === 'T').map(l => l.text), t = rows.join('\n'), box = $('small'); if (box.value !== t) box.value = t; box.rows = clamp(rows.length, 2, 6);
   document.querySelectorAll('[data-info]').forEach(e => { e.checked = state.lines.some(l => l.id === e.dataset.info); });
   document.querySelectorAll('[data-art]').forEach(e => e.setAttribute('aria-pressed', state.pic?.id === 'art-' + e.dataset.art || !e.dataset.art && !artOf(state.pic)));
+  $('i-sticks').checked = state.sticks.on;
   $('b-text').disabled = state.big.from === 'CRAFT'; $('p-w').max = sys.cols; $('o-angle').textContent = state.pic ? state.pic.angle + '°' : ''; $('o-bangle').textContent = state.big.angle + '°'; $('tidy').hidden = !anyMoved(); $('pickBtn').textContent = state.pic ? 'Import another picture' : 'Import a picture';
-  const shown = bigText(bigNow(), sys.cols, sys.rows), odd = live() && !state.big.from && [...state.big.text.replace(/\{\w*\}/g, '').toUpperCase()].filter(c => !BLOCK[c]), note1 = state.big.from === 'CRAFT' ? 'Follows the aircraft name in Betaflight Configurator, under Configuration. Change it there, and everyone sees the new one.' : state.big.from === 'VBAT' ? 'The drone fills in the number. Your text moves to the small text.' : live() && state.big.text.trim() && !shown.scale ? `Too long for big letters. About ${sys.mono ? 5 : 9} fit.` : odd?.length ? `There is no big letter for ${[...new Set(odd)].join(' ')}` : '';
+  const shown = bigText(bigNow(), sys.cols, sys.rows), odd = live() && !plain() && !state.big.from && [...state.big.text.replace(/\{\w*\}/g, '').toUpperCase()].filter(c => !BLOCK[c]), note1 = state.big.from === 'CRAFT' ? 'Follows the aircraft name in Betaflight Configurator, under Configuration. Change it there, and everyone sees the new one.' : state.big.from === 'VBAT' && !plain() ? 'The drone fills in the number. Your text moves to the small text.' : live() && !plain() && state.big.text.trim() && !shown.scale ? `Too long for big letters. About ${sys.mono ? 5 : 9} fit.` : odd?.length ? `There is no big letter for ${[...new Set(odd)].join(' ')}` : '';
   $('bigNote').textContent = note1; $('bigNote').hidden = !note1; const many = state.lines.filter(l => l.text.trim()).length; $('lineNote').hidden = many <= LINES && !crowded; $('lineNote').textContent = many > LINES ? `The drone can show ${LINES} lines. The last ones are left out.` : 'There is no room for all lines on this screen.';
   drawLines();
 }
@@ -431,12 +453,12 @@ const mark = () => [...$('lines').children].forEach((d, i) => d.classList.toggle
 const STYLE = /^(big\.(sym|wide|font|fill|edge|grow|angle)|frame\.)/;
 document.addEventListener('input', e => {
   const t = e.target, k = t.dataset?.k; if (!k || k.startsWith('pic.') && !state.pic) return; if (k === 'pic.word') t.value = tidy(t.value); put(k, t.type === 'checkbox' ? t.checked : t.type === 'range' ? +t.value : t.value);
-  if (k === 'pic.w') state.pic.moved = true; if (STYLE.test(k)) state.preset = ''; if (k === 'big.grow' && state.big.moved) state.big.h = sys.tall[0] * state.big.grow; if (k === 'big.text') setLines({}); if (k === 'big.font' && !live()) document.fonts?.load(`40px "${t.value}"`).then(() => { delete cache['big' + sys.W]; redo(false); }, () => {});
+  if (k === 'pic.w') state.pic.moved = true; if (STYLE.test(k)) state.preset = ''; if (k === 'big.grow' && state.big.moved) state.big.h = sys.tall[0] * state.big.grow; if (k.startsWith('big.')) setLines({}); if (k === 'big.font' && !live()) document.fonts?.load(`40px "${t.value}"`).then(() => { delete cache['big' + sys.W]; redo(false); }, () => {});
   if (k.startsWith('big.') || k.startsWith('frame.') || /^pic\.(cut|sym|angle|level|invert)$/.test(k)) redo(); else { sync(); changed(); }
 });
 $('small').addEventListener('input', e => { const v = e.target.value; setLines({ rows: v ? v.split('\n') : [] }); redo(); }); $('small').addEventListener('blur', () => redo());
-$('chips').innerHTML = Object.entries(INFO).map(([id, [name]]) => `<label class="chip"><input type="checkbox" data-info="${id}" id="i-${id}">${name}</label>`).join('');
-$('chips').addEventListener('change', () => { setLines({ ids: [...document.querySelectorAll('[data-info]:checked')].map(e => e.dataset.info) }); state.preset = ''; redo(); });
+$('chips').innerHTML = Object.entries(INFO).map(([id, [name]]) => `<label class="chip"><input type="checkbox" data-info="${id}" id="i-${id}">${name}</label>`).join('') + '<label class="chip"><input type="checkbox" id="i-sticks">Moving sticks</label>';
+$('chips').addEventListener('change', () => { state.sticks.on = $('i-sticks').checked; setLines({ ids: [...document.querySelectorAll('[data-info]:checked')].map(e => e.dataset.info) }); state.preset = ''; redo(); });
 document.addEventListener('change', async e => {
   const { name, value } = e.target; if (name === 'from') { state.big.from = value; state.preset = ''; setLines({}); } else if (name === 'turn') turnText(+value); else if (name === 'always') state.always = value === '1'; else if (name === 'reach' || name === 'video') return switchTo(name, value); else return;
   redo();
@@ -487,13 +509,14 @@ function freeSpace() {
 $('pickBtn').onclick = () => $('pickFile').click(); $('pickFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importPicture(f); };
 // ---- pixel art to pick from
 for (const [id, art] of Object.entries(ART)) { // a real picture of it, for full colour and analog
-  const c = newCanvas(art.rows[0].length * 8, art.rows.length * 12), g = pen(c); art.rows.forEach((r, y) => [...r].forEach((k, x) => { if (k === ' ') return; const [, colour] = art.keys[k] || []; g.fillStyle = colour || '#fff'; g.fillRect(x * 8, y * 12, 8, 12); })); images['art-' + id] = { url: '', c };
+  const c = newCanvas(art.rows[0].length * 8, art.rows.length * 12), g = pen(c); art.rows.forEach((r, y) => [...r].forEach((k, x) => { if (k === ' ') return; const [, colour] = art.keys[k] || []; g.fillStyle = colour || '#fff'; if (!art.line) return g.fillRect(x * 8, y * 12, 8, 12); g.font = 'bold 13px monospace'; g.textAlign = 'center'; g.fillText(k, x * 8 + 4, y * 12 + 10); })); images['art-' + id] = { url: '', c };
 }
-$('arts').innerHTML = Object.entries(ART).map(([id, a]) => `<button data-art="${id}"><span></span>${a.name}</button>`).join('');
+for (const [box, line] of [['arts', true], ['arts2', false]]) $(box).innerHTML = Object.entries(ART).filter(([, a]) => !!a.line === line).map(([id, a]) => `<button data-art="${id}"><span></span>${a.name}</button>`).join('');
 document.querySelectorAll('[data-art]').forEach(e => {
   const id = e.dataset.art; if (id) { const from = images['art-' + id].c, c = newCanvas(from.width, from.height); c.getContext('2d').drawImage(from, 0, 0); e.firstChild.replaceWith(c); }
   e.onclick = () => { const was = artOf(state.pic); if (!id) { if (!was) return; state.pic = null; const p = PRESETS.find(p => p.id === state.preset); if (p) setLines({ ids: p.info }); } else { state.pic = { ...newPicture('art-' + id), sym: 'art' }; if (!was) setLines({ ids: [] }); } sel = null; redo(); };
 });
+$('real').onclick = () => { $('r-mine').checked = true; switchTo('reach', 'mine'); };
 $('noPic').onclick = () => { state.pic = null; if (sel === 'pic') sel = null; redo(); };
 for (const n of ['dragover', 'dragleave', 'drop']) document.addEventListener(n, e => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); $('drop').classList.toggle('over', n === 'dragover'); const f = n === 'drop' && e.dataTransfer.files[0]; if (f && logoMode()) takeFiles([...e.dataTransfer.files]); else if (f) /json/.test(f.type) || f.name.endsWith('.json') ? openDesign(f) : importPicture(f); });
 document.addEventListener('paste', e => { const f = [...e.clipboardData?.files || []].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); logoMode() ? takeLogo(f) : importPicture(f); } });
@@ -532,13 +555,68 @@ $('tidy').onclick = () => { state.turn = 0; unmove(); redo(); }; $('undo').oncli
 document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /^(text|number|textarea)$/.test(e.target.type)) return; const k = e.key.toLowerCase(); if (k === 'z' || k === 'y') { e.preventDefault(); k === 'y' || e.shiftKey ? jump(future, past) : jump(past, future); } });
 $('fresh').onclick = async () => { start0(state.video, state.reach); sel = null; await adopt(); commit(); };
 const options = list => list.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
-$('b-sym').innerHTML = options([...BRICKS, ['00', 'Themselves']]); $('f-sym').innerHTML = options(RAILS); $('a-sym').innerHTML = options([['art', 'Mixed symbols'], ...BRICKS]); $('p-sym').innerHTML = options([...BRICKS, ['match', 'Best matching symbols'], ['word', 'A word']]);
+$('b-sym').innerHTML = options([...BRICKS, ['00', 'Themselves'], ['--', 'Small letters']]); $('f-sym').innerHTML = options(RAILS); $('a-sym').innerHTML = options([['art', 'Mixed symbols'], ...BRICKS]); $('p-sym').innerHTML = options([['match', 'All symbols, closest look'], ...BRICKS, ['word', 'A word']]);
 $('s-font').innerHTML = options([['betaflight', 'Betaflight'], ['default', 'Default'], ['bold', 'Bold'], ['large', 'Large'], ['extra_large', 'Large Extra'], ['digital', 'Digital'], ['clarity', 'Clarity'], ['vision', 'Vision'], ['impact', 'Impact'], ['impact_mini', 'Impact Mini']]);
 $('copy').onclick = async () => { const s = $('copyState'); await settled(); if ($('copy').disabled) return; try { await navigator.clipboard.writeText($('cmds').value); s.textContent = 'Copied.'; } catch { $('cmds').select(); s.textContent = 'Press Ctrl+C to copy the marked text.'; } };
 $('saveDesign').onclick = async () => { try { await saveFile('my-background-text.json', JSON.stringify(bundle())); } catch (e) { say(whyNot(e), 'err'); } };
 $('openBtn').onclick = () => $('openFile').click(); $('openFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openDesign(f); };
 async function openDesign(file) { try { await load(JSON.parse(await file.text())); commit(); } catch { say('That file is not a design saved from this page.', 'err'); } }
 async function load(b) { const s = mend(b?.state); if (!s) throw Error(); if (!b.image?.id?.startsWith?.('art-') && b.image?.url?.startsWith('data:image/')) images[b.image.id] = { url: b.image.url }; if (s.pic && !images[s.pic.id]) s.pic = null; state = s; sel = null; await adopt(); }
+
+// ---- drawing by hand, one symbol per cell
+const TOOLS = [['pen', 'Pencil'], ['rub', 'Eraser'], ['line', 'Line'], ['box', 'Box'], ['fill', 'Fill'], ['text', 'Text'], ['pick', 'Pick up']];
+const GROUPS = [['Solid', [0x8B, 0x8D, 0x8E, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x9B, 0x40, 0x23]], ['Pictures', [0x97, 0x9C, 0x04, 0x05, 0x11, 0x01, 0x7B, 0x70, 0x71, 0x7A, 0x89, 0x98, 0x1E, 0x1F, 0x10]], ['Lines', [0x2D, 0x5F, 0x17, 0x7C, 0x16, 0x1D, 0x1C, 0x0B, 0x2B, 0x2F, 0x5C, 0x28, 0x29, 0x5B, 0x5D, 0x3D, 0x13, 0x73, 0x7F]], ['Arrows', [0x68, 0x67, 0x66, 0x65, 0x64, 0x63, 0x62, 0x61, 0x60, 0x6F, 0x6E, 0x6D, 0x6C, 0x6B, 0x6A, 0x69, 0x02, 0x03, 0x75, 0x76, 0x77, 0x78, 0x14, 0x15]], ['Dots', [0x2E, 0x3A, 0x08, 0x09, 0x0A, 0x80, 0x82, 0x84, 0x86, 0x88, 0x2A, 0x27, 0x22, 0x2C, 0x3B]]];
+GROUPS.push(['Letters and the rest', SYMBOLS.filter(c => !GROUPS.some(g => g[1].includes(c)))]);
+const hand = { on: false, tool: 'pen', sym: 0x97, from: null, last: null, at: null, before: null, cursor: null };
+function handOn(on) { hand.on = on; hand.cursor = hand.from = hand.at = null; root.dataset.draw = on ? '1' : ''; $('drawBtn').setAttribute('aria-pressed', on); $('drawBtn').textContent = on ? 'Done drawing' : 'Draw'; if (on) { sel = null; palette(); } paint(); }
+function palette() {
+  if (!fonts) return; const set = letters(), box = $('symbols'); box.replaceChildren(...GROUPS.map(([name, codes]) => {
+    const g = document.createElement('div'), row = document.createElement('div'); g.className = 'syms'; g.append(Object.assign(document.createElement('span'), { className: 'lab', textContent: name }), row);
+    for (const c of codes) { const b = document.createElement('button'), k = newCanvas(set.W, set.H); k.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(letterRGBA(set, c, 0)), set.W, set.H), 0, 0); b.append(k); b.dataset.sym = c; b.id = 'sym-' + c.toString(16).padStart(2, '0'); b.setAttribute('aria-label', 'Symbol ' + (c > 32 && c < 96 ? String.fromCharCode(c) : c)); b.onclick = () => { hand.sym = c; if (['rub', 'text', 'pick'].includes(hand.tool)) hand.tool = 'pen'; handMark(); }; row.append(b); } return g;
+  })); handMark();
+}
+const handMark = () => { document.querySelectorAll('[data-sym]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.sym === hand.sym)); document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === hand.tool)); };
+// Cells on the way from a to b, and around a box
+function cellsOf(a, b, tool) {
+  const out = []; if (tool === 'box') { const [x0, x1] = [a[0], b[0]].sort((p, q) => p - q), [y0, y1] = [a[1], b[1]].sort((p, q) => p - q); for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (x === x0 || x === x1 || y === y0 || y === y1) out.push([x, y]); return out; }
+  const n = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) || 1; for (let i = 0; i <= n; i++) out.push([Math.round(a[0] + (b[0] - a[0]) * i / n), Math.round(a[1] + (b[1] - a[1]) * i / n)]); return out;
+}
+// Text and the big letters lie on top of everything. Where the pencil or eraser meets them, they become part of the drawing. Readings that the drone fills in just go
+function takeOver(m, cells) {
+  const hit = new Set(cells.map(([x, y]) => y * sys.cols + x)), put = (x, y, c) => { if (c !== 32 && x >= 0 && y >= 0 && x < sys.cols && y < sys.rows) m[y * PIC_COLS + x] = c; }; let changed = false;
+  if (live() && bigShown()) { const b = bigText(bigNow(), sys.cols, sys.rows).cells; if (b.some(([x, y]) => hit.has(y * sys.cols + x))) { if (!/\{/.test(bigShown())) b.forEach(c => put(...c)); state.big.text = ''; state.big.from = ''; changed = true; } }
+  if (!turnNow()) state.lines = state.lines.filter(l => { const codes = formatLine(typed(l.text.trim(), LINE_LEN)), [x0, y0] = lineStart(l, codes.length, 0); if (!codes.some((c, i) => c !== 32 && hit.has(y0 * sys.cols + x0 + i))) return true; if (!/\{/.test(l.text)) codes.forEach((c, i) => put(x0 + i, y0, c)); if (l.id === 'NAME') state.big.text = ''; changed = true; return false; });
+  if (state.sticks.on && stickCells(sys.cols, state.sticks.y).some(([x, y]) => hit.has(y * sys.cols + x))) { state.sticks.on = false; changed = true; } if (changed) { state.big.moved = true; state.lines.forEach(l => { l.moved = true; }); if (state.pic) state.pic.moved = true; } return changed;
+}
+function putCells(cells, sym) { cells = cells.filter(([x, y]) => x >= 0 && y >= 0 && x < sys.cols && y < sys.rows); if (!cells.length) return; const m = paintMap(), more = takeOver(m, cells); for (const [x, y] of cells) m[y * PIC_COLS + x] = sym; savePaint(m); if (more) sync(); changed(false); }
+function floodFill(x, y) { const { cols, rows } = sys, codes = codesNow(), like = codes[y * cols + x], seen = new Uint8Array(cols * rows), todo = [[x, y]], out = []; while (todo.length) { const [a, b] = todo.pop(), i = b * cols + a; if (a < 0 || b < 0 || a >= cols || b >= rows || seen[i] || codes[i] !== like) continue; seen[i] = 1; out.push([a, b]); todo.push([a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]); } return out; }
+const handCell = e => cellAt(e).map(Math.floor), onScreen = ([x, y]) => x >= 0 && y >= 0 && x < sys.cols && y < sys.rows;
+view.addEventListener('pointerdown', e => {
+  if (!hand.on) return; e.stopImmediatePropagation(); e.preventDefault(); view.focus({ preventScroll: true }); const c = handCell(e), tool = e.altKey || e.button === 2 ? 'pick' : hand.tool; if (!onScreen(c)) return;
+  if (tool === 'pick') { const v = codesNow()[c[1] * sys.cols + c[0]]; if (v && v < 160) { hand.sym = v; hand.tool = 'pen'; handMark(); $('sym-' + v.toString(16).padStart(2, '0'))?.scrollIntoView({ block: 'nearest' }); } return; }
+  if (tool === 'text') { hand.cursor = c; hand.start = c[0]; return paint(); } if (tool === 'fill') { putCells(floodFill(...c), hand.sym); return commit(); }
+  view.setPointerCapture(e.pointerId); hand.from = hand.last = hand.at = c; hand.before = JSON.stringify(state); hand.busy = tool; putCells([c], tool === 'rub' ? 32 : hand.sym);
+}, true);
+view.addEventListener('pointermove', e => {
+  if (!hand.on) return; e.stopImmediatePropagation(); const c = handCell(e); if (hand.at && c[0] === hand.at[0] && c[1] === hand.at[1]) return; hand.at = c; if (!hand.from) return paint();
+  if (hand.busy === 'line' || hand.busy === 'box') { state = JSON.parse(hand.before); putCells(cellsOf(hand.from, c, hand.busy), hand.sym); sync(); } else { putCells(cellsOf(hand.last, c, 'line'), hand.busy === 'rub' ? 32 : hand.sym); hand.last = c; }
+}, true);
+for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, e => { if (!hand.on) return; e.stopImmediatePropagation(); if (hand.from) { hand.from = null; sync(); commit(); } }, true);
+view.addEventListener('pointerleave', () => { if (hand.on && !hand.from) { hand.at = null; paint(); } }); view.addEventListener('contextmenu', e => { if (hand.on) e.preventDefault(); });
+view.addEventListener('keydown', e => {
+  if (!hand.on) return; const c = hand.cursor; if (!c || e.ctrlKey || e.metaKey) return; e.stopImmediatePropagation(); const go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  const step = (x, y) => { hand.cursor = [clamp(x, 0, sys.cols - 1), clamp(y, 0, sys.rows - 1)]; paint(); }; if (go) step(c[0] + go[0], c[1] + go[1]); else if (e.key === 'Enter') step(hand.start, c[1] + 1); else if (e.key === 'Backspace') { const x = Math.max(0, c[0] - 1); putCells([[x, c[1]]], 32); step(x, c[1]); commit(); }
+  else if (e.key.length === 1 && e.key >= ' ' && e.key <= '~') { putCells([c], e.key.toUpperCase().charCodeAt(0)); step(c[0] + 1, c[1]); commit(); } else return; e.preventDefault();
+}, true);
+// The grid and what the next click would do
+function paintHand() {
+  if (!hand.on) return; const { cols, rows, W, H, zoom, at, view: size } = sys, w = W * zoom, h = H * zoom; vg.save(); vg.setTransform(1, 0, 0, 1, 0, 0); vg.translate(...at); vg.strokeStyle = '#ffffff38'; vg.lineWidth = 1; vg.beginPath(); for (let x = 0; x <= cols; x++) { vg.moveTo(x * w, 0); vg.lineTo(x * w, rows * h); } for (let y = 0; y <= rows; y++) { vg.moveTo(0, y * h); vg.lineTo(cols * w, y * h); } vg.stroke();
+  const c = hand.tool === 'text' ? hand.cursor : hand.at; if (c && onScreen(c)) { vg.strokeStyle = '#fff'; vg.lineWidth = 3; vg.strokeRect(c[0] * w, c[1] * h, w, h); vg.strokeStyle = '#000'; vg.lineWidth = 1; vg.strokeRect(c[0] * w - 2, c[1] * h - 2, w + 4, h + 4); } vg.restore();
+}
+$('tools').innerHTML = TOOLS.map(([id, n]) => `<button data-tool="${id}">${n}</button>`).join('') + '<button id="wipe">Clear drawing</button><button id="empty">Empty screen</button>';
+document.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => { hand.tool = b.dataset.tool; hand.cursor = null; handMark(); paint(); if (hand.tool === 'text') view.focus(); }; });
+$('drawBtn').onclick = () => handOn(!hand.on); $('wipe').onclick = () => { state.paint = ''; redo(); };
+$('empty').onclick = () => { state.paint = ''; state.pic = null; state.big.text = ''; state.big.from = ''; state.lines = []; state.sticks.on = false; state.frame.sym = ''; state.frame.kind = 'none'; state.preset = ''; redo(); };
 
 // ---- the Betaflight logo: characters 160 to 255 of the font, 24 wide and 4 high. Ordinary Betaflight shows them at start-up
 const LOGO = 160, logoMode = () => root.dataset.mode === 'logo', lsay = sayIn('l-state'), ownFont = {}; // hd, fhd: file as bytes, mono: text
@@ -597,7 +675,7 @@ async function takeFonts(files) {
   } catch { syncLogo(); $('l-fontState').textContent = 'That is not a Betaflight font. HDZero fonts are called BTFL_000.bmp and BTFL_FHD_000.bmp, analog fonts end in .mcm.'; $('l-fontState').dataset.k = 'err'; }
 }
 const takeFiles = files => { const font = files.filter(f => /\.mcm$|^btfl_.*\.bmp$/i.test(f.name)); if (font.length) takeFonts(font); else if (files[0]) takeLogo(files[0]); };
-document.querySelectorAll('[name=mode]').forEach(r => r.addEventListener('change', () => { root.dataset.mode = r.value; if (logoMode()) syncLogo(); }));
+document.querySelectorAll('[name=mode]').forEach(r => r.addEventListener('change', () => { root.dataset.mode = r.value; if (hand.on) handOn(false); if (logoMode()) syncLogo(); }));
 document.querySelectorAll('[name=lkind]').forEach(r => r.addEventListener('change', () => { logo.kind = r.value; lsay(''); syncLogo(); }));
 $('lpick').onclick = () => $('lfile').click(); $('lfile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) takeLogo(f); };
 $('l-import').onclick = () => $('l-fontFile').click(); $('l-fontFile').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) takeFonts(f); };
@@ -624,7 +702,7 @@ $('l-write').onclick = () => { if (needPicture()) return; overCable(async port =
 start0(); window.claude?.hot?.snapshot?.(() => bundle());
 const start = async kept => {
   const b = readStore(BOARD); if (typeof b === 'string') $('board').value = b; getBoards().then(showBoard).catch(() => { /* asked again when the file is wanted */ }); sync(); paint();
-  const [f] = await Promise.all([load1('fonts.json'), ...PRESETS.filter(p => p.font !== 'blocks').map(p => document.fonts?.load(`40px "${p.font}"`).catch(() => {}))]); fonts = f;
+  const [f] = await Promise.all([load1('fonts.json'), ...PRESETS.filter(p => !['blocks', 'small'].includes(p.font)).map(p => document.fonts?.load(`40px "${p.font}"`).catch(() => {}))]); fonts = f;
   try { await load(kept?.state ? kept : readStore(STORE)); } catch { start0(); await adopt(); }
   now = JSON.stringify(state); buttons(); root.dataset.ready = '1';
 };

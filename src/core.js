@@ -302,13 +302,16 @@ const crc16 = (crc, bytes) => { for (const b of bytes) { crc ^= b << 8; for (let
 const ascii = s => [...s].map(c => c.charCodeAt(0));
 // d: { cols, always, osd, turn (0-3), glyphs, big: {x, y, mid, scale, sym, text}, lines: [{x, y, mid, text}], map: character of each of the 50 × 18 cells, 0 for see-through }
 const centred = (d, l) => l.mid && l.x === d.cols >> 1, columnByte = (d, l) => centred(d, l) ? 0xFF : l.x | (l.mid ? 0x80 : 0);
+// Bit 0: the normal OSD stays on. Above it: 1 + the top row of the stick boxes
+const optionsByte = d => (d.osd ? 1 : 0) | (d.big.sticks >= 0 ? d.big.sticks + 1 << 1 : 0);
 function commands(d) {
   const lines = d.lines.slice(0, LINES), hex = v => v.toString(16).toUpperCase().padStart(2, '0');
   const col = l => centred(d, l) ? 'c' : (l.mid ? 'c' : '') + l.x, byte = l => columnByte(d, l), b = d.big;
-  let crc = crc16(0xFFFF, [d.always ? 1 : 0, d.osd ? 1 : 0, d.turn, ...ascii(d.glyphs), 0, byte(b), b.y, b.scale, b.sym, ...ascii(b.text), 0]);
+  let crc = crc16(0xFFFF, [d.always ? 1 : 0, optionsByte(d), d.turn, ...ascii(d.glyphs), 0, byte(b), b.y, b.scale, b.sym, ...ascii(b.text), 0]);
   for (let i = 0; i < LINES; i++) { const l = lines[i]; crc = crc16(crc, l && l.text ? [byte(l), l.y, ...ascii(l.text), 0] : [0, 0, 0]); }
   crc = crc16(crc, d.map);
   const out = ['batch start', 'prearm reset', 'prearm show ' + (d.always ? 'always' : 'first'), 'prearm osd ' + (d.osd ? 'on' : 'off'), 'prearm turn ' + d.turn * 90];
+  if (b.sticks >= 0) out.splice(4, 0, 'prearm sticks ' + b.sticks);
   if (d.glyphs) out.push('prearm glyphs ' + d.glyphs);
   out.push(`prearm big ${col(b)} ${b.y} ${b.scale} ${hex(b.sym)}`); if (b.text) out.push('prearm bigtext ' + b.text);
   lines.forEach((l, i) => l.text && out.push(`prearm text ${i} ${col(l)} ${l.y} ${l.text}`));
@@ -322,7 +325,7 @@ const SLOT = 'PREARM-DESIGN-1\0', DESIGN_BYTES = 1414;
 // The same bytes as prearmConfig_t in prearm.h. The last two are an ID: a board that finds a new one takes the design over
 function designBytes(d) {
   const out = new Uint8Array(DESIGN_BYTES), text = (at, s) => out.set(ascii(s), at), b = d.big;
-  out.set([1, d.always ? 1 : 0, d.osd ? 1 : 0, d.turn]); text(4, d.glyphs); out.set([columnByte(d, b), b.y, b.scale, b.sym], 53); text(57, b.text);
+  out.set([1, d.always ? 1 : 0, optionsByte(d), d.turn]); text(4, d.glyphs); out.set([columnByte(d, b), b.y, b.scale, b.sym], 53); text(57, b.text);
   d.lines.slice(0, LINES).forEach((l, i) => { if (l.text) { out.set([columnByte(d, l), l.y], 82 + i * 43); text(84 + i * 43, l.text); } });
   out.set(d.map, 512); const id = crc16(0xFFFF, out.subarray(0, 1412)) || 1; out.set([id >> 8, id & 255], 1412); return out;
 }
@@ -353,19 +356,28 @@ function linkLoad(perRow) {
   return { load: peak / 210, ok: peak <= 210 && widest <= 49, widest };
 }
 // ---- pictures out of the letters and symbols that every pair of goggles has
-// Only characters with the same meaning in every Betaflight font: no logo pieces, no battery or warning symbols
-const COMMON = [...Array(0x3F).keys()].map(i => i + 0x21).filter(c => c !== 0x24).concat([...Array(16).keys()].map(i => i + 0x60), [0x02, 0x03]);
-const SMUDGE = (v, bx, by) => { const o = new Float32Array(v.length); for (let y = 0; y < by; y++) for (let x = 0; x < bx; x++) { let s = 0, n = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= bx || Y >= by) continue; const w = i || j ? 1 : 2; s += w * v[Y * bx + X]; n += w; } o[y * bx + x] = s / n; } return o; };
-// font: RGBA of a character. Gives how much white each of the 6 × 9 patches of a character has
-function inkOf(rgba, W, H, bx = 6, by = 9) { const v = new Float32Array(bx * by), n = W * H / bx / by; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * 4; if (rgba[o + 3]) v[(y * by / H | 0) * bx + (x * bx / W | 0)] += (rgba[o] * .3 + rgba[o + 1] * .59 + rgba[o + 2] * .11) / 255 / n; } return SMUDGE(v, bx, by); }
-// px: RGBA of the screen. Bright parts turn into the best matching characters, dark and empty parts stay see-through. least: brightness that still counts
-function drawWithLetters(px, cols, rows, W, H, inks, least) {
-  const bx = 6, by = 9, out = new Uint8Array(cols * rows), n = W * H / bx / by, full = 0.62;
+// A picture out of everything the font has. Each cell gets the character that comes closest in shape, brightness and colour.
+// What a character looks like on a plain ground, in 6 × 9 patches of red, green and blue, slightly blurred like for the eye
+const GROUND = [78, 104, 112];
+function lookOf(rgba, W, H, bx = 6, by = 9) {
+  const v = new Float32Array(bx * by * 3), n = W * H / bx / by; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * 4, at = ((y * by / H | 0) * bx + (x * bx / W | 0)) * 3; for (let k = 0; k < 3; k++) v[at + k] += (rgba && rgba[o + 3] ? rgba[o + k] : GROUND[k]) / n; } return blur3(v, bx, by);
+}
+function blur3(v, bx, by) {
+  const o = new Float32Array(v.length); for (let y = 0; y < by; y++) for (let x = 0; x < bx; x++) { let n = 0; const at = (y * bx + x) * 3; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= bx || Y >= by) continue; const w = (2 - Math.abs(i)) * (2 - Math.abs(j)); n += w; for (let k = 0; k < 3; k++) o[at + k] += v[(Y * bx + X) * 3 + k] * w; } for (let k = 0; k < 3; k++) o[at + k] /= n; } return o;
+}
+// looks: [[character, lookOf(...)]], the first one is 0 for an empty cell
+function drawWithSymbols(px, cols, rows, W, H, looks) {
+  const bx = 6, by = 9, m = bx * by, hist = new Uint32Array(256), out = new Uint8Array(cols * rows), lum = (r, g, b) => r * .3 + g * .59 + b * .11; let all = 0;
+  for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 127) { hist[lum(px[i], px[i + 1], px[i + 2]) | 0]++; all++; } if (!all) return out;
+  // The brightness of the picture is stretched to what characters can show
+  const cut = part => { let n = 0; for (let v = 0; v < 256; v++) if ((n += hist[v]) >= all * part) return v; return 255; }, lo = cut(.03), hi = Math.max(lo + 40, cut(.97)), DARK = 34, LIGHT = 188;
+  const mean = v => { let s = 0; for (let k = 0; k < m; k++) s += lum(v[k * 3], v[k * 3 + 1], v[k * 3 + 2]); return s / m; }, means = looks.map(l => mean(l[1])), owed = new Float32Array((cols + 2) * (rows + 1));
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const v = new Float32Array(bx * by); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = ((r * H + y) * cols * W + c * W + x) * 4; if (px[o + 3] > 127) { const l = (px[o] * .3 + px[o + 1] * .59 + px[o + 2] * .11) / 255; v[(y * by / H | 0) * bx + (x * bx / W | 0)] += Math.max(0, (l - least) / (1 - least)) / n; } }
-    let sum = 0; for (const q of v) sum += q; if (sum < v.length * .1) continue;
-    const t = SMUDGE(v, bx, by); let best = Infinity, at = 0; for (const [code, ink] of inks) { let e = 0; for (let k = 0; k < t.length; k++) { const d = t[k] * full - ink[k]; e += d * d; } if (e < best) { best = e; at = code; } }
-    let none = 0; for (let k = 0; k < t.length; k++) none += (t[k] * full) ** 2; if (best < none) out[r * cols + c] = at;
+    const v = new Float32Array(m * 3), n = W * H / m; let solid = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = ((r * H + y) * cols * W + c * W + x) * 4, at = ((y * by / H | 0) * bx + (x * bx / W | 0)) * 3; if (px[o + 3] > 127) { solid++; const l = lum(px[o], px[o + 1], px[o + 2]), t = DARK + Math.min(1, Math.max(0, (l - lo) / (hi - lo))) * (LIGHT - DARK); const sat = Math.max(px[o], px[o + 1], px[o + 2]) - Math.min(px[o], px[o + 1], px[o + 2]), much = Math.min(1.2, Math.max(0, sat - 90) / 70); for (let k = 0; k < 3; k++) v[at + k] += Math.min(255, Math.max(0, t + (px[o + k] - l) * much)) / n; } else for (let k = 0; k < 3; k++) v[at + k] += GROUND[k] / n; }
+    if (solid < W * H * .12) continue; const t = blur3(v, bx, by), debt = owed[r * (cols + 2) + c + 1] * solid / W / H; let best = Infinity, at = 0;
+    looks.forEach(([, look], i) => { let e = 0; for (let k = 0; k < m; k++) { const a = t[k * 3] + debt - look[k * 3], b = t[k * 3 + 1] + debt - look[k * 3 + 1], d = t[k * 3 + 2] + debt - look[k * 3 + 2], l = lum(a, b, d); e += l * l + .5 * ((a - l) ** 2 + (b - l) ** 2 + (d - l) ** 2) / 3; if (e >= best) return; } best = e; at = i; });
+    out[r * cols + c] = looks[at][0]; const left = Math.max(-60, Math.min(60, mean(t) + debt - means[at])) * .8, o = r * (cols + 2) + c + 1; owed[o + 1] += left * 7 / 16; owed[o + cols + 1] += left * 3 / 16; owed[o + cols + 2] += left * 5 / 16; owed[o + cols + 3] += left / 16;
   }
   return out;
 }
@@ -412,11 +424,18 @@ function bigText(big, cols, rows, values) {
 
 // ---- a finished screen: which character sits in each cell
 // base: characters of the picture. The big text and the text lines go on top; blanks in a line leave the picture alone
+// Boxes with the two sticks, as addSticks in osd_prearm.c draws them. y: top row. In the preview both are in the middle, the throttle is down
+function stickCells(cols, y) {
+  const out = []; for (const [left, dot] of [[(cols >> 1) - 11, [3, 3, 0x0A]], [(cols >> 1) + 4, [3, 2, 0x09]]]) for (let r = 0; r < 5; r++) for (let c = 0; c < 7; c++) {
+    const side = c % 6 === 0, edge = r % 4 === 0, v = c === dot[0] && r === dot[1] ? dot[2] : side ? edge ? 0x2B : 0x16 : edge ? 0x17 : 0; if (v) out.push([left + c, y + r, v]);
+  }
+  return out;
+}
 function screenCodes(base, cols, rows, lines, turn, glyphs, values, big) {
-  const out = base.slice(); if (big) for (const [x, y, c] of bigText(big, cols, rows, values).cells) out[y * cols + x] = c;
+  const out = base.slice(); if (big) for (const [x, y, c] of [...bigText(big, cols, rows, values).cells, ...big.sticks >= 0 ? stickCells(cols, big.sticks) : []]) if (y < rows) out[y * cols + x] = c;
   for (const l of lines) { const codes = formatLine(l.text, values), [x0, y0] = lineStart(l, codes.length, turn); codes.forEach((c, i) => { const x = x0 + STEP[turn][0] * i, y = y0 + STEP[turn][1] * i; if (c === 32 || x < 0 || y < 0 || x >= cols || y >= rows) return; const g = turn ? glyphs.indexOf(String.fromCharCode(c)) : 0; if (g >= 0) out[y * cols + x] = turn ? 0xFF - g : c; }); }
   return out;
 }
 const perRow = (codes, cols, rows) => Array.from({ length: rows }, (_, y) => { let n = 0; for (let x = 0; x < cols; x++) if (codes[y * cols + x]) n++; return n; });
 
-if (typeof module !== 'undefined') module.exports = { PIC_COLS, PIC_ROWS, LINES, LINE_LEN, TILE_BASE, TILES, KEY, fromBase64, inflate, crc32, zip, parseBmpFont, buildBmpFont, parseMcm, buildMcm, shareTiles, makeTiles, drawTile, patches, paintPatches, toMono, buildScreen, fitScreen, lettersBox, turnGlyph, SAMPLE, formatLine, charactersIn, STEP, commands, linkLoad, screenCodes, perRow, COMMON, inkOf, drawWithLetters, drawWithBlocks, BAR, closeBars, BLOCK, bigText, lineStart, typed, patchBmpFont, patchMcm, designBytes, bake, writeHex };
+if (typeof module !== 'undefined') module.exports = { PIC_COLS, PIC_ROWS, LINES, LINE_LEN, TILE_BASE, TILES, KEY, fromBase64, inflate, crc32, zip, parseBmpFont, buildBmpFont, parseMcm, buildMcm, shareTiles, makeTiles, drawTile, patches, paintPatches, toMono, buildScreen, fitScreen, lettersBox, turnGlyph, SAMPLE, formatLine, charactersIn, STEP, commands, linkLoad, screenCodes, perRow, lookOf, drawWithSymbols, drawWithBlocks, BAR, closeBars, BLOCK, bigText, lineStart, typed, patchBmpFont, patchMcm, designBytes, bake, writeHex };

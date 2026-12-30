@@ -10,7 +10,7 @@ Everyone on HDZero sees it, without a custom font or SD card. Works on 612 fligh
 [Picture version for analog](https://github.com/Jovills/Betaflight-custom-background-maker) &nbsp;·&nbsp;
 [Report a problem](https://github.com/Jovills/beta-flight-background-text-maker/issues)
 
-<img src="docs/screenshot.png" alt="The page: text fields on the left, a view through the goggles and eight presets on the right" width="900">
+<img src="docs/screenshot.png" alt="The page: text fields and line art on the left, a view through the goggles and the drawing tools on the right" width="900">
 
 </div>
 
@@ -19,21 +19,22 @@ Everyone on HDZero sees it, without a custom font or SD card. Works on 612 fligh
 ## How to use
 
 1. **Open the tool**, or download `index.html` and open it. It runs in your browser, and your text and pictures stay there. It only goes online to get the firmware.
-2. **Type your text and pick a preset.** You can also add pixel art (a drone, a transmitter, goggles and more), switch on live readings or import a simple logo.
-3. **Choose your flight controller** by the name Betaflight uses for it, such as `HGLRCF722MINI`, or press **Read from drone** with the USB cable plugged in (Chrome or Edge, with Betaflight Configurator closed).
-4. **Get the firmware file** and flash it: Configurator → Update Firmware → Load Firmware [Local]. Run `diff all` in the CLI tab and save the text first, because flashing wipes your settings.
+2. **Type your text and pick a preset.** You can also add line art or pixel art, boxes with moving sticks, live readings or a picture.
+3. **Draw on it if you like.** Press **Draw** for a pencil, eraser, line, box, fill and text, with every symbol the goggles have: skulls, drones, batteries, arrows. Put them where you want.
+4. **Choose your flight controller** by the name Betaflight uses for it, such as `HGLRCF722MINI`, or press **Read from drone** with the USB cable plugged in (Chrome or Edge, with Betaflight Configurator closed).
+5. **Get the firmware file** and flash it: Configurator → Update Firmware → Load Firmware [Local]. Run `diff all` in the CLI tab and save the text first, because flashing wipes your settings.
 
-The screen shows from power-up until you arm. Push the pitch or throttle stick up to hide it earlier. Warnings always stay on top.
+The screen shows from power-up until you arm. Push the pitch or throttle stick up to hide it earlier. With moving sticks on, it stays until you arm. Warnings always stay on top.
 
 ## Changing the text later
 
-- **Over USB:** type the new text and press **Write to drone**. No flashing.
+- **Over USB:** type the new text and press **Write to drone**. No flashing. Drones flashed before 31 December 2026 need the new firmware once for moving sticks.
 - **In Betaflight Configurator:** choose **Aircraft name** as the big text. It then follows the name in the Configuration tab.
 - **In the CLI tab:** `prearm bigtext NEW NAME`, then `save`.
 
 `prearm off` and `save` bring back Betaflight's own screen. Do that before a race where the limits get checked.
 
-<div align="center"><img src="docs/presets.png" alt="Four presets: batteries, skulls, drones and a big battery voltage" width="800"></div>
+<div align="center"><img src="docs/presets.png" alt="Four screens: a transmitter in line art, skulls, a big battery voltage and a picture made of symbols" width="800"></div>
 
 ## Or just change the Betaflight logo
 
@@ -47,7 +48,7 @@ If the text screen of this tool is switched on, it shows instead of the logo.
 ## Good to know
 
 - The firmware is Betaflight **2026.6.2** with the Race Pro options, LED strip support and this one screen. Boards with 512 KB of flash come without GPS.
-- The letters are built from symbols that every pair of HDZero goggles already has. Photos therefore turn out rough, and simple logos work best.
+- Letters and pictures are built from the symbols that every pair of HDZero goggles already has, on a grid of 50 by 18. Simple logos come out well. Photos do not: there are too few symbols for a face.
 - **More options** has a full-colour mode. It needs a font file on your goggles' SD card, and only your goggles show it correctly. Analog PAL and NTSC are there too.
 - Not supported: boards with STM32H750, STM32H730, STM32N657 or RP2350.
 

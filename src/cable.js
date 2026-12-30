@@ -26,7 +26,7 @@ async function writeDesign(port, commands, step = () => {}) {
   try {
     if ((await cli.ask('prearm')).includes('###')) throw Error('firmware');
     name = boardOf(await cli.ask('version')).full;
-    for (let i = 0; i < lines.length; i++) { step(i / lines.length, name); if ((await cli.ask(lines[i])).includes('###')) throw Error('refused'); }
+    for (let i = 0; i < lines.length; i++) { step(i / lines.length, name); if ((await cli.ask(lines[i])).includes('###')) throw Error(lines[i].startsWith('prearm sticks') ? 'sticks' : 'refused'); }
     last = 'save';
   } finally { await cli.end(last); }
   return name;

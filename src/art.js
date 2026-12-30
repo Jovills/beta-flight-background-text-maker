@@ -2,6 +2,55 @@
 // keys: what a letter means: [the font character that everyone has, the colour in full-colour mode]
 const DARK = '#1c2229', WHITE = '#ffffff', GREEN = '#22d44f', RED = '#ff4a38', YELLOW = '#ffd21f', BLUE = '#35b6ff';
 const ART = {
+  // Line art: every character stands for itself, so it needs no colours and no font in any goggles
+  bot: { name: 'Robot', line: true, keys: {}, rows: [
+    '    -------    ',
+    '       |       ',
+    '+-------------+',
+    '|  (X)   (X)  |',
+    '|             |',
+    '|   .-----.   |',
+    '+-------------+'] },
+  tx: { name: 'Transmitter', line: true, keys: {}, rows: [
+    '     |           |     ',
+    '+---------------------+',
+    '|  /-\\           /-\\  |',
+    '| ( + )  [===]  ( + ) |',
+    '|  \\-/           \\-/  |',
+    '|      . . . . .      |',
+    '+---------------------+'] },
+  quad: { name: 'Drone', line: true, keys: {}, rows: [
+    '(--+--)     (--+--)',
+    '     \\       /     ',
+    '      \\+---+/      ',
+    '       | O |       ',
+    '      /+---+\\      ',
+    '     /       \\     ',
+    '(--+--)     (--+--)'] },
+  fpv: { name: 'Goggles', line: true, keys: {}, rows: [
+    '    |           |    ',
+    '+-------------------+',
+    '| +-----+   +-----+ |',
+    '=:| FPV |   | FPV |:=',
+    '| +-----+   +-----+ |',
+    '+------+     +------+',
+    '       \\-----/       '] },
+  lipo: { name: 'Battery', line: true, keys: {}, rows: [
+    '+-----------------+   ',
+    '| +--+ +--+ +--+  |-+ ',
+    '| |//| |//| |//|  | |=',
+    '| |//| |//| |//|  | |=',
+    '| +--+ +--+ +--+  |-+ ',
+    '+-----------------+   '] },
+  ring: { name: 'Race gate', line: true, keys: {}, rows: [
+    '+===================+',
+    '| +---------------+ |',
+    '| |    \\     /    | |',
+    '| |    -=(O)=-    | |',
+    '| |    /     \\    | |',
+    '| |               | |',
+    '+=+               +=+'] },
+  // Solid art
   drone: { name: 'Drone', keys: { x: ['8B', GREEN], p: ['90', DARK] }, rows: [
     ' pppppp            pppppp ',
     'pppxxppp          pppxxppp',
