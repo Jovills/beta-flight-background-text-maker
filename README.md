@@ -19,7 +19,7 @@ Everyone on HDZero sees it, without a custom font or SD card. Works on 612 fligh
 ## How to use
 
 1. **Open the tool**, or download `index.html` and open it. It runs in your browser, and your text and pictures stay there. It only goes online to get the firmware.
-2. **Type your text and pick a preset.** You can also switch on live readings or import a simple logo.
+2. **Type your text and pick a preset.** You can also add pixel art (a drone, a transmitter, goggles and more), switch on live readings or import a simple logo.
 3. **Choose your flight controller** by the name Betaflight uses for it, such as `HGLRCF722MINI`, or press **Read from drone** with the USB cable plugged in (Chrome or Edge, with Betaflight Configurator closed).
 4. **Get the firmware file** and flash it: Configurator → Update Firmware → Load Firmware [Local]. Run `diff all` in the CLI tab and save the text first, because flashing wipes your settings.
 

@@ -59,9 +59,11 @@ function setLines({ rows, ids }) {
     ...ids ? Object.keys(INFO).filter(id => ids.includes(id)).map(id => old.find(l => l.id === id) || infoLine(id)) : old.filter(isInfo),
   ];
 }
+// Pixel art is a picture that comes with the page. For everyone, the drone shows its characters one by one
+const artOf = p => p && p.id.startsWith('art-') ? ART[p.id.slice(4)] : null, artNow = () => full() ? null : artOf(state.pic);
 function dress(p) {
   const { big } = state; state.preset = p.id; Object.assign(big, { sym: p.sym, wide: !p.slim, from: p.from || (big.from === 'CRAFT' ? 'CRAFT' : ''), font: p.font, fill: p.fill, edge: p.edge, grow: 1, angle: 0 });
-  state.frame = { sym: p.rail, kind: p.kind, a: p.a, b: p.b }; state.turn = 0; unmove(); setLines({ ids: p.info });
+  state.frame = { sym: p.rail, kind: p.kind, a: p.a, b: p.b }; state.turn = 0; unmove(); setLines({ ids: artOf(state.pic) ? [] : p.info });
 }
 const unmove = () => { state.big.moved = false; state.lines.forEach(l => { l.moved = false; }); if (state.pic) state.pic.moved = false; }, anyMoved = () => state.big.moved || state.lines.some(l => l.moved) || !!state.pic?.moved;
 
@@ -70,18 +72,23 @@ const ruler = document.createElement('canvas').getContext('2d');
 const spread = () => { ruler.font = `100px "${state.big.font}", Impact, sans-serif`; return (ruler.measureText(state.big.text.trim()).width + 17) / 100 * sys.H / sys.W / sys.par; };
 // Puts everything in its place that was not moved by hand
 function arrange() {
-  const { cols, rows, tall } = sys, b = state.big, edge = frameOn() ? 1 : 0, shown = !!bigShown(), blocks = live(), beside = !!state.pic && !state.pic.moved;
+  const { cols, rows, tall } = sys, b = state.big, edge = frameOn() ? 1 : 0, shown = !!bigShown(), blocks = live(), art = !!state.pic && !state.pic.moved && artOf(state.pic), beside = !art && !!state.pic && !state.pic.moved;
   while (state.lines.length && state.lines.at(-1).id === 'T' && !state.lines.at(-1).text && state.lines.filter(l => l.id === 'T').length > 1 && document.activeElement !== $('small')) state.lines.pop();
   const free = turnNow() ? [] : state.lines.filter(l => !l.moved), widest = Math.max(0, ...free.map(lengthOf)), room = Math.floor(cols * .46), side = beside && widest <= room;
   // The big text joins the column next to the picture if it is narrow enough. Otherwise it goes on top
   const slim = shown && blocks ? bigText({ ...bigNow(), scale: 1 }, cols, rows).width + 2 : 0; b.narrow = side && slim <= room;
   if (shown && !blocks && !b.moved) b.h = Math.max(.8, Math.min(tall[side ? 1 : 0] * b.grow, (side ? room : cols - 2) / spread())); else if (!blocks && b.moved) b.h = clamp(b.h, .8, 9);
   const inside = b.narrow || !blocks, column = Math.max(widest, !shown || b.moved || !inside ? 0 : blocks ? slim : Math.min(room, b.h * spread())), mid = side ? clamp(cols - 1 - Math.ceil(column / 2), cols >> 1, Math.round(cols * .8)) : cols >> 1;
-  const groups = [shown && !b.moved ? blocks ? 5 : Math.ceil(b.h) : 0, free.filter(l => !isInfo(l)).length, free.filter(isInfo).length], need = groups.reduce((a, n) => a + n, 0), space = rows - 2 * edge;
+  const tallArt = art ? sys.mono ? 7 : art.rows.length : 0, groups = [shown && !b.moved ? blocks ? 5 : Math.ceil(b.h) : 0, free.filter(l => !isInfo(l)).length, tallArt, free.filter(isInfo).length], need = groups.reduce((a, n) => a + n, 0), space = rows - 2 * edge;
   let gaps = clamp(space - need, 0, groups.filter(Boolean).length - 1), y = edge + Math.max(0, Math.floor((space - need - gaps) / 2)); const gap = () => { if (gaps > 0) { gaps--; y++; } };
   if (groups[0]) { b.x = side && inside ? mid : cols / 2; b.y = y + groups[0] / 2; y += groups[0]; gap(); }
-  for (const kind of [l => !isInfo(l), isInfo]) { const list = free.filter(kind); for (const l of list) { l.mid = true; l.x = mid; l.y = Math.min(y++, rows - 1); } if (list.length) gap(); }
-  crowded = need > space; if (beside) fitPicture();
+  for (const kind of [l => !isInfo(l), isInfo]) { const list = free.filter(kind); for (const l of list) { l.mid = true; l.x = mid; l.y = Math.min(y++, rows - 1); } if (list.length) gap();
+    // The pixel art goes between the text and the readings, a little smaller if there is no room
+    if (art && kind !== isInfo) { const p = state.pic, h = full() ? clamp(tallArt + space - need, 3, tallArt) : tallArt; p.w = full() ? h * art.rows[0].length / art.rows.length * sys.H / sys.W / sys.par / 1.5 : art.rows[0].length; p.x = cols / 2; p.y = y + h / 2; y += h; gap(); }
+  }
+  // Too much for the radio link: first narrower letters, then no frame
+  state.frame.off = false; if (artNow()) { const fits = () => linkLoad(perRow(screenCodes(lettersOnly().base, cols, rows, linesNow(), 0, '', undefined, bigNow()), cols, rows)).ok; if (!fits()) b.narrow = true; if (!fits()) state.frame.off = true; }
+  crowded = need > space && !(art && full()); if (beside) fitPicture();
 }
 // Gives the picture the largest free place
 function fitPicture() {
@@ -240,20 +247,24 @@ function paint() {
   sheet.getContext('2d').putImageData(im, 0, 0);
   vg.imageSmoothingEnabled = !sys.mono; vg.drawImage(sheet, sys.at[0], sys.at[1], w * sys.zoom, h * sys.zoom);
   const b = sel === null ? null : boxOf(boxes(), sel);
-  if (b) { const [x0, y0, x1, y1] = toView(b); vg.lineWidth = 3; vg.strokeStyle = '#fff'; vg.strokeRect(x0, y0, x1 - x0, y1 - y0); vg.setLineDash([10, 8]); vg.strokeStyle = '#d8381a'; vg.strokeRect(x0, y0, x1 - x0, y1 - y0); vg.setLineDash([]); if (sel === 'pic' || sel === 'big' && !live()) { vg.fillStyle = '#d8381a'; vg.fillRect(x1 - 13, y1 - 13, 26, 26); vg.strokeStyle = '#fff'; vg.strokeRect(x1 - 13, y1 - 13, 26, 26); } }
+  if (b) { const [x0, y0, x1, y1] = toView(b); vg.lineWidth = 3; vg.strokeStyle = '#fff'; vg.strokeRect(x0, y0, x1 - x0, y1 - y0); vg.setLineDash([10, 8]); vg.strokeStyle = '#d8381a'; vg.strokeRect(x0, y0, x1 - x0, y1 - y0); vg.setLineDash([]); if (sel === 'pic' && !artNow() || sel === 'big' && !live()) { vg.fillStyle = '#d8381a'; vg.fillRect(x1 - 13, y1 - 13, 26, 26); vg.strokeStyle = '#fff'; vg.strokeRect(x1 - 13, y1 - 13, 26, 26); } }
 }
 const toView = b => b.map((v, i) => sys.at[i & 1] + v * (i & 1 ? sys.H : sys.W) * sys.zoom);
 
 // ---- the screen that everybody can see: nothing but standard letters and symbols
 let inks = null;
 function lettersOnly() {
-  const { cols, rows, W, H } = sys, base = new Uint8Array(cols * rows), rail = code(state.frame.sym), p = state.pic, px = layer('pic', W, H);
+  const { cols, rows, W, H } = sys, base = new Uint8Array(cols * rows), rail = state.frame.off ? 0 : code(state.frame.sym), p = state.pic, art = artNow(), px = !art && layer('pic', W, H);
   if (rail) for (const y of [0, rows - 1]) base.fill(rail, y * cols + (rail === BAR ? 2 : 1), (y + 1) * cols - (rail === BAR ? 2 : 1));
   if (px) {
     const word = p.sym === 'word' && tidy(p.word).toUpperCase().replace(/ /g, '') || '@';
     if (p.sym === 'match') inks ||= COMMON.map(c => [c, inkOf(letterRGBA(letters('hd'), c, 0), W, H)]);
     const map = p.sym === 'match' ? drawWithLetters(px, cols, rows, W, H, inks, p.level / 510) : drawWithBlocks(px, cols, rows, W, H, p.level, (x, y) => p.sym === 'word' ? word.charCodeAt((x + y) % word.length) : code(p.sym));
     (p.sym === '8B' ? closeBars(map, cols) : map).forEach((c, i) => { if (c) base[i] = c; });
+  }
+  if (art) { // drawn cell by cell, so it stays exactly as it was made
+    const cells = artCells(art, p.sym === 'art' ? 0 : code(p.sym)), x0 = Math.round(p.x - cells[0].length / 2), y0 = Math.round(p.y - cells.length / 2), map = new Uint8Array(cols * rows);
+    cells.forEach((r, y) => r.forEach((c, x) => { const X = x0 + x, Y = y0 + y; if (c && X >= 0 && Y >= 0 && X < cols && Y < rows) map[Y * cols + X] = c; })); closeBars(map, cols).forEach((c, i) => { if (c) base[i] = c; });
   }
   return { base: rail === BAR ? closeBars(base, cols) : base, tiles: [], members: [], unique: 0, look: 'letters' };
 }
@@ -268,8 +279,8 @@ function drawLooks() {
   if (!fonts) return; const keep = state, box = bigBox, full0 = crowded;
   PRESETS.forEach((p, n) => {
     const b = $('looks').children[n], c = b.firstChild, w = c.width = 320, h = c.height = Math.round(320 / sys.ratio), g = c.getContext('2d'), k = w / sys.view[0]; b.setAttribute('aria-pressed', keep.preset === p.id);
-    state = clone({ ...keep, pic: null }); dress(p); arrange(); g.drawImage(scene(sys.mono), 0, 0, w, h); g.translate(sys.at[0] * k, sys.at[1] * k);
-    const { cols, rows } = sys, W = sys.W * k * sys.zoom, H = sys.H * k * sys.zoom, all = smallLetters(), cw = sys.W, ch = sys.H; if (full()) for (const kind of ['frame', 'big']) { g.save(); draw[kind](g, W, H); g.restore(); }
+    state = clone({ ...keep, pic: artOf(keep.pic) ? keep.pic : null }); dress(p); arrange(); g.drawImage(scene(sys.mono), 0, 0, w, h); g.translate(sys.at[0] * k, sys.at[1] * k);
+    const { cols, rows } = sys, W = sys.W * k * sys.zoom, H = sys.H * k * sys.zoom, all = smallLetters(), cw = sys.W, ch = sys.H; if (full()) for (const kind of ['frame', ...state.pic ? ['pic'] : [], 'big']) { g.save(); draw[kind](g, W, H); g.restore(); }
     screenCodes(full() ? new Uint8Array(cols * rows) : lettersOnly().base, cols, rows, linesNow(), 0, '', undefined, bigNow()).forEach((v, i) => { if (v && v !== 32 && v < 160) g.drawImage(all, v % 16 * cw, (v / 16 | 0) * ch, cw, ch, i % cols * W, (i / cols | 0) * H, W, H); });
   });
   state = keep; bigBox = box; crowded = full0;
@@ -290,8 +301,8 @@ async function refresh() {
 let blocked = ''; // why there is no file to be had
 function report() {
   const load = linkLoad(perRow(codesNow(), sys.cols, sys.rows)), max = budget(), many = full() && result.unique > max; root.dataset.load = Math.round(load.load * 100); root.dataset.tiles = `${result.tiles.length} ${result.unique} ${max} ${result.look}`;
-  blocked = sys.mono || load.ok ? '' : load.widest > 49 ? 'One row uses the whole width. The goggles leave such rows out, so make something narrower.' : 'This is too much for the video transmitter. Make the picture smaller.';
-  $('warn').textContent = blocked; $('note').textContent = blocked ? '' : many ? 'There is more detail than the font can hold, so the picture is simplified.' : sys.mono ? 'Everyone who watches your video sees this.' : full() ? 'Everyone sees the small text. Only goggles with your font see the rest.' : 'Everyone on HDZero sees this.';
+  blocked = sys.mono || load.ok ? '' : load.widest > 49 ? 'One row uses the whole width. The goggles leave such rows out, so make something narrower.' : artNow() ? 'This is too much for the video transmitter. Use a shorter name or fewer lines.' : 'This is too much for the video transmitter. Make the picture smaller.';
+  $('warn').textContent = blocked; $('note').textContent = blocked ? '' : many ? 'There is more detail than the font can hold, so the picture is simplified.' : sys.mono ? 'Everyone who watches your video sees this.' : full() ? 'Everyone sees the small text. Only goggles with your font see the rest.' : 'Everyone on HDZero sees this.' + (artNow() && state.frame.off && state.frame.sym ? ' The frame is left out, there is no room for it on the radio link.' : '');
   $('get').disabled = $('write').disabled = $('copy').disabled = !!blocked; $('cmds').value = blocked ? '' : commands(design()); $('copyState').textContent = '';
 }
 function design() {
@@ -392,9 +403,10 @@ const get = k => k.split('.').reduce((o, p) => o?.[p], state), put = (k, v) => {
 function sync() {
   document.querySelectorAll('[data-k]').forEach(e => { const v = get(e.dataset.k); if (v === undefined || v === null) return; if (e.type === 'checkbox') e.checked = v; else if (e.value !== String(v)) e.value = v; });
   for (const [n, v] of [['video', state.video], ['from', state.big.from], ['turn', String(state.turn)], ['always', state.always ? '1' : '0'], ['reach', state.reach]]) document.querySelectorAll(`[name=${n}]`).forEach(r => { r.checked = r.value === v; });
-  const on = { mono: sys.mono, hdz: !sys.mono, pic: !!state.pic, full: full(), all: !full(), mine: !sys.mono && full(), blocks: live(), drawn: !live(), tint: full() && !sys.mono, word: !full() && state.pic?.sym === 'word', usb, nousb: !usb }; document.querySelectorAll('[data-if]').forEach(e => { e.hidden = !e.dataset.if.split(' ').every(k => on[k]); });
+  const on = { mono: sys.mono, hdz: !sys.mono, pic: !!state.pic && !artOf(state.pic), art: !!artOf(state.pic), full: full(), all: !full(), mine: !sys.mono && full(), blocks: live(), drawn: !live(), tint: full() && !sys.mono, word: !full() && state.pic?.sym === 'word', usb, nousb: !usb }; document.querySelectorAll('[data-if]').forEach(e => { e.hidden = !e.dataset.if.split(' ').every(k => on[k]); });
   const rows = state.lines.filter(l => l.id === 'T').map(l => l.text), t = rows.join('\n'), box = $('small'); if (box.value !== t) box.value = t; box.rows = clamp(rows.length, 2, 6);
   document.querySelectorAll('[data-info]').forEach(e => { e.checked = state.lines.some(l => l.id === e.dataset.info); });
+  document.querySelectorAll('[data-art]').forEach(e => e.setAttribute('aria-pressed', state.pic?.id === 'art-' + e.dataset.art || !e.dataset.art && !artOf(state.pic)));
   $('b-text').disabled = state.big.from === 'CRAFT'; $('p-w').max = sys.cols; $('o-angle').textContent = state.pic ? state.pic.angle + '°' : ''; $('o-bangle').textContent = state.big.angle + '°'; $('tidy').hidden = !anyMoved(); $('pickBtn').textContent = state.pic ? 'Import another picture' : 'Import a picture';
   const shown = bigText(bigNow(), sys.cols, sys.rows), odd = live() && !state.big.from && [...state.big.text.replace(/\{\w*\}/g, '').toUpperCase()].filter(c => !BLOCK[c]), note1 = state.big.from === 'CRAFT' ? 'Follows the aircraft name in Betaflight Configurator, under Configuration. Change it there, and everyone sees the new one.' : state.big.from === 'VBAT' ? 'The drone fills in the number. Your text moves to the small text.' : live() && state.big.text.trim() && !shown.scale ? `Too long for big letters. About ${sys.mono ? 5 : 9} fit.` : odd?.length ? `There is no big letter for ${[...new Set(odd)].join(' ')}` : '';
   $('bigNote').textContent = note1; $('bigNote').hidden = !note1; const many = state.lines.filter(l => l.text.trim()).length; $('lineNote').hidden = many <= LINES && !crowded; $('lineNote').textContent = many > LINES ? `The drone can show ${LINES} lines. The last ones are left out.` : 'There is no room for all lines on this screen.';
@@ -439,7 +451,7 @@ function turnText(to) {
   state.turn = to;
 }
 async function switchTo(what, value) {
-  if (state[what] === value) return; state[what] = value; sys = SYSTEMS[state.video]; state.turn = 0; unmove(); state.lines = state.lines.map(l => isInfo(l) ? infoLine(l.id) : l); if (state.pic && what === 'reach') state.pic.invert = !full() && study(images[state.pic.id]).dark;
+  if (state[what] === value) return; state[what] = value; sys = SYSTEMS[state.video]; state.turn = 0; unmove(); state.lines = state.lines.map(l => isInfo(l) ? infoLine(l.id) : l); if (state.pic && !artOf(state.pic) && what === 'reach') state.pic.invert = !full() && study(images[state.pic.id]).dark;
   sel = null; result = null; if (!live()) await document.fonts?.load(`40px "${state.big.font}"`).catch(() => {}); arrange(); await adopt(); commit();
 }
 $('looks').innerHTML = PRESETS.map(p => `<button id="look-${p.id}"><canvas width="320" height="180"></canvas>${p.name}</button>`).join('');
@@ -473,6 +485,15 @@ function freeSpace() {
   return best;
 }
 $('pickBtn').onclick = () => $('pickFile').click(); $('pickFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importPicture(f); };
+// ---- pixel art to pick from
+for (const [id, art] of Object.entries(ART)) { // a real picture of it, for full colour and analog
+  const c = newCanvas(art.rows[0].length * 8, art.rows.length * 12), g = pen(c); art.rows.forEach((r, y) => [...r].forEach((k, x) => { if (k === ' ') return; const [, colour] = art.keys[k] || []; g.fillStyle = colour || '#fff'; g.fillRect(x * 8, y * 12, 8, 12); })); images['art-' + id] = { url: '', c };
+}
+$('arts').innerHTML = Object.entries(ART).map(([id, a]) => `<button data-art="${id}"><span></span>${a.name}</button>`).join('');
+document.querySelectorAll('[data-art]').forEach(e => {
+  const id = e.dataset.art; if (id) { const from = images['art-' + id].c, c = newCanvas(from.width, from.height); c.getContext('2d').drawImage(from, 0, 0); e.firstChild.replaceWith(c); }
+  e.onclick = () => { const was = artOf(state.pic); if (!id) { if (!was) return; state.pic = null; const p = PRESETS.find(p => p.id === state.preset); if (p) setLines({ ids: p.info }); } else { state.pic = { ...newPicture('art-' + id), sym: 'art' }; if (!was) setLines({ ids: [] }); } sel = null; redo(); };
+});
 $('noPic').onclick = () => { state.pic = null; if (sel === 'pic') sel = null; redo(); };
 for (const n of ['dragover', 'dragleave', 'drop']) document.addEventListener(n, e => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); $('drop').classList.toggle('over', n === 'dragover'); const f = n === 'drop' && e.dataTransfer.files[0]; if (f && logoMode()) takeFiles([...e.dataTransfer.files]); else if (f) /json/.test(f.type) || f.name.endsWith('.json') ? openDesign(f) : importPicture(f); });
 document.addEventListener('paste', e => { const f = [...e.clipboardData?.files || []].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); logoMode() ? takeLogo(f) : importPicture(f); } });
@@ -481,7 +502,7 @@ document.addEventListener('paste', e => { const f = [...e.clipboardData?.files |
 const cellAt = e => { const r = view.getBoundingClientRect(); return [((e.clientX - r.left) / r.width * sys.view[0] - sys.at[0]) / sys.zoom / sys.W, ((e.clientY - r.top) / r.height * sys.view[1] - sys.at[1]) / sys.zoom / sys.H]; };
 let grab = null;
 view.addEventListener('pointerdown', e => {
-  const [x, y] = cellAt(e), b = boxes(), pad = e.pointerType === 'touch' ? .8 : .25, inside = r => r && x > r[0] - pad && x < r[2] + pad && y > r[1] - pad && y < r[3] + pad, cur = typeof sel === 'string' && (sel === 'pic' || !live()) && b[sel];
+  const [x, y] = cellAt(e), b = boxes(), pad = e.pointerType === 'touch' ? .8 : .25, inside = r => r && x > r[0] - pad && x < r[2] + pad && y > r[1] - pad && y < r[3] + pad, cur = typeof sel === 'string' && (sel === 'pic' ? !artNow() : !live()) && b[sel];
   if (cur && Math.abs(x - cur[2]) < 1.3 && Math.abs(y - cur[3]) < 1.1) grab = { size: true, k: sel === 'pic' ? state.pic.w : state.big.h, far: cur[2] - (cur[0] + cur[2]) / 2 };
   else { let hit = null; for (let i = b.lines.length - 1; i >= 0; i--) if (inside(b.lines[i])) { hit = i; break; } if (hit === null) hit = inside(b.big) ? 'big' : inside(b.pic) ? 'pic' : null; sel = hit; if (hit !== null) { const o = typeof hit === 'number' ? state.lines[hit] : state[hit]; grab = { x, y, ox: o.x, oy: o.y, o }; } }
   if (grab) { view.setPointerCapture(e.pointerId); view.classList.add('held'); } mark(); paint();
@@ -511,13 +532,13 @@ $('tidy').onclick = () => { state.turn = 0; unmove(); redo(); }; $('undo').oncli
 document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /^(text|number|textarea)$/.test(e.target.type)) return; const k = e.key.toLowerCase(); if (k === 'z' || k === 'y') { e.preventDefault(); k === 'y' || e.shiftKey ? jump(future, past) : jump(past, future); } });
 $('fresh').onclick = async () => { start0(state.video, state.reach); sel = null; await adopt(); commit(); };
 const options = list => list.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
-$('b-sym').innerHTML = options([...BRICKS, ['00', 'Themselves']]); $('f-sym').innerHTML = options(RAILS); $('p-sym').innerHTML = options([...BRICKS, ['match', 'Best matching symbols'], ['word', 'A word']]);
+$('b-sym').innerHTML = options([...BRICKS, ['00', 'Themselves']]); $('f-sym').innerHTML = options(RAILS); $('a-sym').innerHTML = options([['art', 'Mixed symbols'], ...BRICKS]); $('p-sym').innerHTML = options([...BRICKS, ['match', 'Best matching symbols'], ['word', 'A word']]);
 $('s-font').innerHTML = options([['betaflight', 'Betaflight'], ['default', 'Default'], ['bold', 'Bold'], ['large', 'Large'], ['extra_large', 'Large Extra'], ['digital', 'Digital'], ['clarity', 'Clarity'], ['vision', 'Vision'], ['impact', 'Impact'], ['impact_mini', 'Impact Mini']]);
 $('copy').onclick = async () => { const s = $('copyState'); await settled(); if ($('copy').disabled) return; try { await navigator.clipboard.writeText($('cmds').value); s.textContent = 'Copied.'; } catch { $('cmds').select(); s.textContent = 'Press Ctrl+C to copy the marked text.'; } };
 $('saveDesign').onclick = async () => { try { await saveFile('my-background-text.json', JSON.stringify(bundle())); } catch (e) { say(whyNot(e), 'err'); } };
 $('openBtn').onclick = () => $('openFile').click(); $('openFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openDesign(f); };
 async function openDesign(file) { try { await load(JSON.parse(await file.text())); commit(); } catch { say('That file is not a design saved from this page.', 'err'); } }
-async function load(b) { const s = mend(b?.state); if (!s) throw Error(); if (b.image?.url?.startsWith('data:image/')) images[b.image.id] = { url: b.image.url }; if (s.pic && !images[s.pic.id]) s.pic = null; state = s; sel = null; await adopt(); }
+async function load(b) { const s = mend(b?.state); if (!s) throw Error(); if (!b.image?.id?.startsWith?.('art-') && b.image?.url?.startsWith('data:image/')) images[b.image.id] = { url: b.image.url }; if (s.pic && !images[s.pic.id]) s.pic = null; state = s; sel = null; await adopt(); }
 
 // ---- the Betaflight logo: characters 160 to 255 of the font, 24 wide and 4 high. Ordinary Betaflight shows them at start-up
 const LOGO = 160, logoMode = () => root.dataset.mode === 'logo', lsay = sayIn('l-state'), ownFont = {}; // hd, fhd: file as bytes, mono: text

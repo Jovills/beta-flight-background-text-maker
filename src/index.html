@@ -68,6 +68,10 @@ code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .chip:has(:checked){background:var(--soft);border-color:var(--accent)}
 .chip:has(:checked)::before{content:"";width:5px;height:10px;margin:-3px 8px 0 2px;border:solid var(--accent);border-width:0 2.5px 2.5px 0;transform:rotate(42deg)}
 .chip:has(:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.arts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.arts button{display:grid;gap:3px;justify-items:center;min-height:0;padding:4px 4px 3px;font-size:12.5px;font-weight:400;line-height:1.2}
+.arts canvas{width:100%;height:44px;padding:5px;border-radius:3px;background:#7cc0e6;object-fit:contain;image-rendering:pixelated}
+.arts [aria-pressed=true]{border-color:var(--accent);background:var(--soft);font-weight:600}
 .drop{border:2px dashed var(--line);border-radius:6px;padding:10px;display:grid;gap:6px;justify-items:center;text-align:center}
 .drop.over{border-color:var(--accent);background:var(--soft)}
 </style>
@@ -80,6 +84,12 @@ code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
     <div class="seg" role="radiogroup" aria-label="What the big text shows"><label><input type="radio" name="from" value="" id="from-text">What I type</label><label><input type="radio" name="from" value="CRAFT" id="from-craft">Aircraft name</label><label><input type="radio" name="from" value="VBAT" id="from-vbat">Battery voltage</label></div>
     <p class="hint" id="bigNote"></p>
     <label class="f"><span>Small text, one line per row</span><textarea id="small" rows="2" spellcheck="false" placeholder="Anything you like"></textarea></label>
+  </section>
+
+  <section class="card" id="s-art">
+    <div class="row" style="justify-content:space-between"><h2>Pixel art</h2><button class="plain" data-art="" data-if="art">Remove</button></div>
+    <div class="arts" id="arts" role="group" aria-label="Pixel art"></div>
+    <label class="f" data-if="art all"><span>Made of</span><select id="a-sym" data-k="pic.sym"></select></label>
   </section>
 
   <section class="card" id="s-info">
@@ -175,7 +185,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
 </aside>
 
 <style>
-[data-mode=logo] :is(#s-text,#s-info,#s-pic,#s-style,#more,#s-export,#s-view,#looks,#how),:root:not([data-mode=logo]) .only-logo{display:none!important}
+[data-mode=logo] :is(#s-text,#s-art,#s-info,#s-pic,#s-style,#more,#s-export,#s-view,#looks,#how),:root:not([data-mode=logo]) .only-logo{display:none!important}
 #l-pic{border-top:0!important;margin-top:0!important}
 .stage{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:12px;min-height:0}
 .glass{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;background:var(--stage);color:#e6ebdc;border-radius:8px;padding:10px 14px;min-height:0}
@@ -220,7 +230,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
   #s-view,#l-view{order:1;position:sticky;top:0;z-index:4;border-radius:0;padding:8px 10px;grid-template-rows:auto auto auto;background:var(--stage)}
   .fit{container-type:inline-size}#view,#lview{width:100%;max-height:44vh;width:min(100cqw,44vh*var(--ratio,1.7778))}
   #s-text{order:2;padding-top:14px}.looks{order:3;padding:14px 16px 4px;grid-auto-columns:132px;background:var(--panel)}
-  #s-info{order:4}#s-pic{order:5}#s-style{order:6}#more{order:7}#s-export{order:8;position:static;padding-bottom:24px!important}
+  #s-art,#s-info{order:4}#s-pic{order:5}#s-style{order:6}#more{order:7}#s-export{order:8;position:static;padding-bottom:24px!important}
   .card+.card{margin-top:0;border-top:0}.side>.card{padding-top:16px}#more{padding-top:12px}
   #how{position:fixed;inset:0;border:0;border-radius:0}
   button,select,.seg label{min-height:44px}.chip{min-height:40px}.glass button{min-height:36px}
@@ -248,6 +258,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
 </main>
 </div>
 <script src="core.js" id="core.js"></script>
+<script src="art.js"></script>
 <script src="cable.js"></script>
 <script src="page.js"></script>
 </body>
