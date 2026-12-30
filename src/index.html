@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Betaflight Background Text Maker</title>
+<meta name="claude:search" content="A tool for FPV drone pilots who want their own text on the Betaflight screen before they arm. You type a name, pick one of eight presets or import a picture, watch it in a view through the goggles, and get a firmware file with the text inside. Light or dark panel with green buttons beside a sunny race field. Also known as an OSD text, boot logo, splash screen or pre-arm screen maker for HDZero and analog video.">
+<meta name="description" content="Type your own text for the screen in your FPV goggles before you arm. Pick a preset and get a Betaflight firmware file with your text inside. Everyone on HDZero sees it. Runs in your browser, nothing is uploaded.">
+<meta name="theme-color" content="#0e110b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23161a11'/%3E%3Cg fill='%2300d84f'%3E%3Crect x='6' y='6' width='20' height='4'/%3E%3Crect x='13' y='11.5' width='6' height='4'/%3E%3Crect x='13' y='17' width='6' height='4'/%3E%3Crect x='13' y='22.5' width='6' height='4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="lettering.css">
+<style>
+:root{--bg:#f3f4f1;--panel:#fff;--ink:#14180f;--mute:#5d6554;--line:#d5d9cd;--accent:#00812f;--accent-ink:#fff;--soft:#e4f3e6;--bad:#c22f27;--stage:#0a0c08;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e110b;--panel:#171b12;--ink:#eef2e6;--mute:#a3ac96;--line:#343c2b;--accent:#2bd96b;--accent-ink:#04200d;--soft:#173021;--bad:#ff8078;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e110b;--panel:#171b12;--ink:#eef2e6;--mute:#a3ac96;--line:#343c2b;--accent:#2bd96b;--accent-ink:#04200d;--soft:#173021;--bad:#ff8078;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Chakra Petch",system-ui,-apple-system,"Segoe UI",sans-serif}
+h1{margin:0;font-size:16.5px;line-height:1.35;font-weight:600}
+h2{margin:0;font-size:15px;font-weight:600}
+p{margin:0}
+.hint{color:var(--mute);font-size:13px}
+a{color:inherit}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select{min-height:40px;padding:0 12px;border-radius:5px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+button{font-weight:600}
+button:hover:not(:disabled),select:hover{border-color:var(--mute)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button.plain{border:0;background:none;padding:0;min-height:28px;color:var(--mute);text-decoration:underline;text-underline-offset:3px;font-weight:400}
+select{width:100%}
+input[type=text],input[type=number],textarea{width:100%;min-height:40px;padding:7px 10px;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:16px}
+textarea{display:block;resize:vertical;line-height:1.4}
+input[type=range]{width:100%;margin:0;height:28px;accent-color:var(--accent)}
+input[type=checkbox]{width:18px;height:18px;margin:0;flex:none;accent-color:var(--accent)}
+input[type=color]{width:44px;height:40px;padding:3px;flex:none;border:1px solid var(--line);border-radius:5px;background:var(--bg);cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.f{display:grid;gap:4px}.f>span,.lab{color:var(--mute);font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>.grow{flex:1}
+.tick{display:flex;gap:8px;align-items:center;min-height:30px;cursor:pointer}
+.seg{display:flex;border:1px solid var(--line);border-radius:5px;background:var(--bg);overflow:hidden}
+.seg label{position:relative;flex:1;display:grid;place-items:center;text-align:center;min-height:38px;padding:2px 6px;font-size:13px;line-height:1.2;cursor:pointer}
+.seg label+label{border-left:1px solid var(--line)}
+.seg input,.chip input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
+.seg label:has(:checked){background:var(--accent);color:var(--accent-ink);font-weight:600}
+.seg label:has(:focus-visible){outline:2px solid var(--ink);outline-offset:-3px}
+.stat{font-size:13px;color:var(--mute);min-height:19px}.stat[data-k=ok]{color:var(--accent)}.stat[data-k=err]{color:var(--bad)}
+code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.app{display:grid;grid-template-columns:372px minmax(0,1fr);height:100vh;height:100dvh}
+.side{display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto}
+.side>*{padding:14px 16px 0}
+.card{display:grid;gap:9px}
+.card+.card,.card+details{border-top:1px solid var(--line);margin-top:14px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<style>
+.top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.gh{font-size:13px;line-height:1.3;color:var(--mute);text-decoration:none;border:1px solid var(--line);border-radius:5px;padding:3px 9px;white-space:nowrap}.gh:hover{color:var(--ink);border-color:var(--mute)}
+#b-text{font-size:26px;font-weight:700;text-transform:uppercase;min-height:54px}
+#small{text-transform:uppercase}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{position:relative;display:inline-flex;align-items:center;min-height:34px;padding:0 12px;border:1px solid var(--line);border-radius:17px;background:var(--bg);font-size:14px;cursor:pointer;user-select:none}
+.chip:hover{border-color:var(--mute)}
+.chip:has(:checked){background:var(--soft);border-color:var(--accent)}
+.chip:has(:checked)::before{content:"";width:5px;height:10px;margin:-3px 8px 0 2px;border:solid var(--accent);border-width:0 2.5px 2.5px 0;transform:rotate(42deg)}
+.chip:has(:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.drop{border:2px dashed var(--line);border-radius:6px;padding:10px;display:grid;gap:6px;justify-items:center;text-align:center}
+.drop.over{border-color:var(--accent);background:var(--soft)}
+</style>
+<aside class="side">
+  <div class="top" id="s-top"><h1>Betaflight Background Text Maker</h1><a class="gh" href="https://github.com/Jovills/beta-flight-background-text-maker" target="_blank" rel="noopener">GitHub</a></div>
+
+  <section class="card" id="s-text">
+    <label class="f"><span>Big text</span><input type="text" id="b-text" data-k="big.text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Your name"></label>
+    <div class="seg" role="radiogroup" aria-label="What the big text shows"><label><input type="radio" name="from" value="" id="from-text">What I type</label><label><input type="radio" name="from" value="CRAFT" id="from-craft">Aircraft name</label><label><input type="radio" name="from" value="VBAT" id="from-vbat">Battery voltage</label></div>
+    <p class="hint" id="bigNote"></p>
+    <label class="f"><span>Small text, one line per row</span><textarea id="small" rows="2" spellcheck="false" placeholder="Anything you like"></textarea></label>
+  </section>
+
+  <section class="card" id="s-info">
+    <h2>Live readings</h2>
+    <div class="chips" id="chips"></div>
+    <p class="hint" id="lineNote" hidden></p>
+  </section>
+
+  <section class="card" id="s-pic">
+    <h2>Picture</h2>
+    <div class="drop" id="drop"><button id="pickBtn">Import a picture</button><span class="hint">Or drop or paste one here.</span><input type="file" id="pickFile" accept="image/*" hidden></div>
+    <p class="hint" data-if="all">Simple logos work best. The picture is built from symbols, so that everyone can see it.</p>
+    <div data-if="pic" class="f" style="gap:9px">
+      <label class="f"><span>Size</span><input type="range" id="p-w" data-k="pic.w" min="3" max="50" step="0.25"></label>
+      <label class="f" data-if="all"><span>Built from</span><select id="p-sym" data-k="pic.sym"></select></label>
+      <label class="f" data-if="word"><span>Word</span><input type="text" id="p-word" data-k="pic.word" maxlength="16" placeholder="RACE" spellcheck="false" autocomplete="off"></label>
+      <label class="f" data-if="all"><span>Leave out what is darker than</span><input type="range" id="p-least" data-k="pic.level" min="10" max="245"></label>
+      <label class="f" data-if="mono"><span>White above</span><input type="range" id="p-level" data-k="pic.level" min="10" max="245"></label>
+      <div class="row"><label class="tick"><input type="checkbox" id="p-invert" data-k="pic.invert">Invert</label><label class="tick"><input type="checkbox" id="p-cut" data-k="pic.cut">Cut out background</label><button class="plain" id="noPic">Remove picture</button></div>
+      <details><summary class="lab">Adjust the picture</summary><div class="f" style="gap:9px;padding-top:8px">
+        <label class="f"><span>Angle <output id="o-angle"></output></span><input type="range" id="p-angle" data-k="pic.angle" min="-180" max="180" step="5"></label>
+        <label class="f"><span>Brightness</span><input type="range" id="p-light" data-k="pic.light" min="-100" max="100"></label>
+        <label class="f"><span>Contrast</span><input type="range" id="p-punch" data-k="pic.punch" min="-100" max="100"></label>
+        <label class="f" data-if="full"><span>Drawing style</span><select id="p-look" data-k="pic.look"><option value="auto">Automatic</option><option value="smooth">Smooth</option><option value="fine">Pixels</option><option value="chunky">Chunky pixels</option></select></label>
+        <div class="row"><label class="tick"><input type="checkbox" id="p-flip" data-k="pic.flip">Mirror</label><label class="tick" data-if="mono"><input type="checkbox" id="p-dots" data-k="pic.dots">Dots for greys</label><label class="tick" data-if="mono"><input type="checkbox" id="p-rim" data-k="pic.rim">Black rim</label><button id="sharpest" data-if="full">Sharpest size</button></div>
+      </div></details>
+    </div>
+  </section>
+
+  <section class="card" id="s-style">
+    <h2>Style</h2>
+    <div data-if="full" class="f"><span>Lettering</span><div class="row" style="flex-wrap:nowrap"><select id="b-font" data-k="big.font" aria-label="Lettering"><option>Russo One</option><option>Bungee</option><option>Black Ops One</option><option>Racing Sans One</option><option>Press Start 2P</option><option>Permanent Marker</option><option value="blocks">Block letters</option></select><input type="color" id="b-fill" data-k="big.fill" data-if="drawn tint" aria-label="Letter colour"><input type="color" id="b-edge" data-k="big.edge" data-if="drawn tint" aria-label="Outline colour"></div></div>
+    <label class="f" data-if="drawn"><span>Size</span><input type="range" id="b-grow" data-k="big.grow" min="0.4" max="1.8" step="0.05"></label>
+    <label class="f" data-if="drawn"><span>Angle <output id="o-bangle"></output></span><input type="range" id="b-angle" data-k="big.angle" min="-180" max="180" step="5"></label>
+    <div class="row" style="flex-wrap:nowrap;align-items:end"><label class="f grow" data-if="blocks"><span>Big text made of</span><select id="b-sym" data-k="big.sym"></select></label><label class="f grow" data-if="all"><span>Frame</span><select id="f-sym" data-k="frame.sym"></select></label></div>
+    <div data-if="full" class="f"><span>Frame</span><div class="row" style="flex-wrap:nowrap"><select id="f-kind" data-k="frame.kind" aria-label="Frame"><option value="none">No frame</option><option value="check">Chequered flag</option><option value="hazard">Hazard stripes</option><option value="speed">Speed lines</option></select><input type="color" id="f-a" data-k="frame.a" data-if="tint" aria-label="First frame colour"><input type="color" id="f-b" data-k="frame.b" data-if="tint" aria-label="Second frame colour"></div></div>
+    <label class="tick" data-if="blocks"><input type="checkbox" id="b-wide" data-k="big.wide">Wide letters, if they fit</label>
+  </section>
+
+<style>
+details>summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:8px;list-style:none}summary::-webkit-details-marker{display:none}
+details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid var(--mute);border-width:0 2px 2px 0;transform:rotate(-45deg)}details[open]>summary::before{transform:rotate(45deg)}
+#more{padding-bottom:16px}#more>summary{font-weight:600}
+#more>div{display:grid;gap:14px;padding-top:6px}
+.line{display:grid;gap:6px;padding-top:9px;border-top:1px solid var(--line)}.line.on{box-shadow:-10px 0 0 var(--panel),-13px 0 0 var(--accent)}
+.line input[type=number]{width:64px;padding-inline:8px}
+.x{width:40px;padding:0;flex:none}
+#cmds{font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre;height:120px}
+.export{position:sticky;bottom:0;z-index:2;margin-top:auto;background:var(--panel);border-top:1px solid var(--line);padding:12px 16px 10px!important;display:grid;gap:8px}
+.export .row button{flex:1;min-height:46px}
+</style>
+  <details id="more"><summary>More options</summary><div>
+    <div class="f"><span>Goggles</span><div class="seg" role="radiogroup" aria-label="Goggles"><label><input type="radio" name="video" value="hdz" id="v-hdz">HDZero</label><label><input type="radio" name="video" value="pal" id="v-pal">Analog PAL</label><label><input type="radio" name="video" value="ntsc" id="v-ntsc">Analog NTSC</label></div></div>
+    <div class="f" data-if="hdz"><span>Who sees it</span><div class="seg" role="radiogroup" aria-label="Who sees it"><label><input type="radio" name="reach" value="all" id="r-all">Everyone</label><label><input type="radio" name="reach" value="mine" id="r-mine">Only my goggles, full colour</label></div><p class="hint" data-if="mine">Needs a font file on the SD card of your goggles. It comes with the firmware file. Other goggles show scrambled pieces instead of the picture.</p></div>
+    <p class="hint" data-if="mono">The drone draws this into the video, so everyone sees it. Analog can only show white, black and see-through.</p>
+    <div class="f"><span>When it shows</span><div class="seg" role="radiogroup" aria-label="When it shows"><label><input type="radio" name="always" value="0" id="a-0">Until the first arm</label><label><input type="radio" name="always" value="1" id="a-1">After landings too</label></div><label class="tick"><input type="checkbox" id="s-osd" data-k="osd">Keep my normal OSD on top</label></div>
+    <label class="f" data-if="mono"><span>Letters</span><select id="s-font" data-k="font"></select></label>
+    <div class="f" data-if="full"><span>Direction of the small text</span><div class="seg" role="radiogroup" aria-label="Direction of the small text"><label><input type="radio" name="turn" value="0" id="t-0">Upright</label><label><input type="radio" name="turn" value="1" id="t-1">Down</label><label><input type="radio" name="turn" value="2" id="t-2">Upside down</label><label><input type="radio" name="turn" value="3" id="t-3">Up</label></div></div>
+    <div class="f"><span>Exact text and place of each line</span><div id="lines" class="f" style="gap:10px"></div><p class="hint">Mix readings into your own text with <code>{VBAT}</code> <code>{CELL}</code> <code>{CELLS}</code> <code>{THR}</code> <code>{MOTOR}</code> <code>{RPM}</code> <code>{KV}</code> <code>{POLES}</code> <code>{VTX}</code> <code>{PILOT}</code> <code>{CRAFT}</code> <code>{PID}</code> <code>{RATE}</code> <code>{VER}</code>. <code>{90}</code> is the battery symbol.</p></div>
+    <div class="f"><span>Your design as a file, to go on later or share it</span><div class="row"><button id="saveDesign">Save design</button><button id="openBtn">Open design</button><input type="file" id="openFile" accept=".json,application/json" hidden></div></div>
+    <div class="f"><span>The same as commands for Betaflight's CLI tab</span><textarea id="cmds" readonly spellcheck="false" aria-label="Commands"></textarea><div class="row"><button id="copy">Copy commands</button><span class="stat" id="copyState" role="status"></span></div></div>
+  </div></details>
+
+  <div class="export" id="s-export">
+    <div class="f"><label for="board" class="lab">Flight controller</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="board" class="grow" list="boardList" placeholder="Type its name" autocomplete="off" spellcheck="false"><button id="ask" data-if="usb" style="flex:none;min-height:40px">Read from drone</button></div><datalist id="boardList"></datalist></div>
+    <div class="row"><button class="primary" id="get">Get firmware file</button><button id="write" data-if="usb" title="For a drone that already has this firmware">Write to drone</button></div>
+    <p class="stat" id="state" role="status"></p>
+    <button class="plain" id="howBtn">How do I put it on the drone?</button>
+  </div>
+</aside>
+
+<style>
+.stage{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:12px;min-height:0}
+.glass{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;background:var(--stage);color:#e6ebdc;border-radius:8px;padding:10px 14px;min-height:0}
+.glass .row{justify-content:space-between}
+.glass button{min-height:34px;background:#20251a;border-color:#3a4230;color:#e6ebdc;font-size:13px}.glass button:hover:not(:disabled){border-color:#8b957c}
+.fit{display:grid;place-items:center;min-height:0;container-type:size}
+#view{display:block;aspect-ratio:var(--ratio,1.7778);width:min(100cqw,100cqh*var(--ratio,1.7778));touch-action:none;cursor:grab;border-radius:4px}#view.held{cursor:grabbing}
+.glass p{font-size:14px;min-height:20px;text-align:center;color:#c3cbb6}
+#warn{color:#ff9d95}
+.looks{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(96px,1fr);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px}
+.looks button{display:grid;gap:4px;min-height:0;padding:5px 5px 4px;font-size:13px;line-height:1.3;background:var(--panel);scroll-snap-align:start}
+.looks canvas{display:block;width:100%;aspect-ratio:var(--ratio,1.7778);border-radius:3px}
+.looks [aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--soft)}
+</style>
+<main class="stage">
+  <div class="glass" id="s-view">
+    <div class="row"><strong>Goggle view</strong><span class="row"><button id="tidy" hidden>Tidy up</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="fresh">Start over</button></span></div>
+    <div class="fit"><canvas id="view" width="1280" height="720" tabindex="0" aria-label="View through the goggles. Click a text to change it, or drag it to move it."></canvas></div>
+    <p><span id="note"></span><span id="warn" role="alert"></span></p>
+  </div>
+  <div class="looks" id="looks" role="group" aria-label="Presets"></div>
+
+<style>
+#how{position:absolute;inset:12px;z-index:5;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:22px clamp(18px,4vw,44px) 28px}
+#how h2{font-size:26px;line-height:1.15}#how h3{margin:0 0 4px;font-size:17px}
+#how .head{display:flex;justify-content:space-between;gap:16px;align-items:start}
+#how ol{list-style:none;counter-reset:n;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:22px 30px}
+#how li{counter-increment:n;display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:12px;align-content:start}
+#how li::before{content:counter(n);grid-row:span 3;width:38px;height:38px;display:grid;place-items:center;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:18px}
+#how .later{margin-top:26px;padding:16px 18px;border-radius:8px;background:var(--soft);display:grid;gap:18px 26px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+#how .small{margin-top:20px;color:var(--mute);font-size:13px;max-width:78ch}
+@media (max-width:860px){
+  .app{display:flex;flex-direction:column;height:auto}
+  .side,.stage{display:contents}
+  .app>*,.side>*{background:var(--panel)}
+  #s-top{order:0;padding:12px 16px}
+  #s-view{order:1;position:sticky;top:0;z-index:4;border-radius:0;padding:8px 10px;grid-template-rows:auto auto auto;background:var(--stage)}
+  .fit{container-type:inline-size}#view{width:100%;max-height:44vh;width:min(100cqw,44vh*var(--ratio,1.7778))}
+  #s-text{order:2;padding-top:14px}.looks{order:3;padding:14px 16px 4px;grid-auto-columns:132px;background:var(--panel)}
+  #s-info{order:4}#s-pic{order:5}#s-style{order:6}#more{order:7}#s-export{order:8;position:static;padding-bottom:24px!important}
+  .card+.card{margin-top:0;border-top:0}.side>.card{padding-top:16px}#more{padding-top:12px}
+  #how{position:fixed;inset:0;border:0;border-radius:0}
+  button,select,.seg label{min-height:44px}.chip{min-height:40px}.glass button{min-height:36px}
+}
+@media (max-width:480px){.glass strong{display:none}.glass .row,.glass span.row{flex-wrap:nowrap;gap:6px}.glass span.row{flex:1}.glass span.row button{flex:1;padding:0 6px}}
+</style>
+  <section id="how" hidden aria-label="How to put it on the drone">
+    <div class="head"><div><h2>Put it on the drone</h2><p class="hint" id="howFile"></p></div><button id="howClose">Close</button></div>
+    <ol>
+      <li><h3>Save your settings</h3><p>Flashing wipes them. Open Betaflight Configurator, go to the <strong>CLI</strong> tab, type <code>diff all</code> and save the text.</p></li>
+      <li><h3>Flash the file</h3><p>Take the props off. In the <strong>Update Firmware</strong> tab, press <strong>Load Firmware [Local]</strong>, pick the file, then press <strong>Flash Firmware</strong>.</p></li>
+      <li><h3>Put your settings back</h3><p>Paste the saved text into the CLI tab and press Enter. If it comes from another Betaflight version than 2026.6, set the drone up by hand instead.</p></li>
+      <li data-if="mine"><h3>Load the font</h3><p>Copy the <code>resource</code> folder from the ZIP onto the top level of the goggles' SD card, then restart the goggles.</p></li>
+      <li data-if="mono"><h3>Load the font</h3><p>In Configurator's <strong>OSD</strong> tab, open the Font Manager, press Open Font File, pick <code>background.mcm</code>, then Upload Font. If that fails, plug in the battery too.</p></li>
+      <li><h3>Plug in the battery</h3><p>Your text shows in the goggles until you arm. Push the pitch or throttle stick up to hide it earlier. Warnings always stay on top.</p></li>
+    </ol>
+    <div class="later">
+      <div data-if="usb"><h3>New text later</h3><p>No flashing needed. Plug in the USB cable, close Configurator and press <strong>Write to drone</strong>.</p></div>
+      <div data-if="nousb"><h3>New text later</h3><p>Get a new file and flash it, or paste the commands from More options into the CLI tab.</p></div>
+      <div><h3>Change it inside Betaflight</h3><p>Choose <strong>Aircraft name</strong> above the small text. The big text then follows the name in Configurator's Configuration tab.</p></div>
+      <div><h3>Back to normal</h3><p>Type <code>prearm off</code> in the CLI tab, then <code>save</code>. Do this before a race where the limits get checked.</p></div>
+    </div>
+    <p class="small">Works on almost every flight controller that runs Betaflight. Only flash a file made for your exact board: press Read from drone, or type <code>version</code> in the CLI tab and look for <code>board_name</code>. The firmware is Betaflight 2026.6.2 with this one screen added. It has been tested on a simulated drone and simulated goggles, not on a real one yet. Free software under the GPL 3, source on <a href="https://github.com/Jovills/beta-flight-background-text-maker" target="_blank" rel="noopener">GitHub</a>. Not affiliated with Betaflight or HDZero. Your text and pictures stay in your browser.</p>
+  </section>
+</main>
+</div>
+<script src="core.js" id="core.js"></script>
+<script src="cable.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

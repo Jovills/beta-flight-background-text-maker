@@ -1,0 +1,42 @@
+# Builds the firmware for every board and puts it on the branch "firmware", where the page gets it from
+name: Firmware
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['firmware/**', '.github/workflows/firmware.yml']
+permissions:
+  contents: read
+concurrency: { group: firmware, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: firmware/get.sh "$RUNNER_TEMP/fw"
+      - run: |
+          export PATH="$RUNNER_TEMP/fw/xpack-arm-none-eabi-gcc-13.3.1-1.1/bin:$PATH"
+          python3 firmware/boards.py build "$RUNNER_TEMP/fw/betaflight" out ${{ matrix.shard }} 20 | tee log-${{ matrix.shard }}.txt
+          mv log-${{ matrix.shard }}.txt out/
+      - uses: actions/upload-artifact@v4
+        with: { name: 'boards-${{ matrix.shard }}', path: out, retention-days: 1, compression-level: 0 }
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: |
+          python3 firmware/boards.py index out
+          cat out/log-*.txt | grep -v "^ok" > out/not-built.txt || true; rm out/log-*.txt
+          cp LICENSE out/; echo "Built by the Firmware workflow from ${{ github.sha }}. Source: the folder firmware on the main branch. GPL 3." > out/README.md
+          cd out; git init -q -b firmware; git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Firmware built from ${{ github.sha }}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" firmware
