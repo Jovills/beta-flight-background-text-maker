@@ -98,6 +98,22 @@ function buildMcm(px) {
   return l.join('\n');
 }
 
+// Replacing characters inside a font file. Everything else in the file stays as it is, byte for byte
+// glyphs: RGB, 3 bytes a pixel, for characters first, first + 1, ...
+function patchBmpFont(file, W, H, first, glyphs) {
+  parseBmpFont(file, W, H); const v = new DataView(file.buffer, file.byteOffset, file.byteLength), edge = v.getInt32(18, true) === 16 * W ? 0 : 6, line = (((W + edge) * 16 + edge) * 3 + 3) & ~3, data = 54 + v.getUint32(46, true), out = file.slice();
+  for (let i = 0; i < glyphs.length / (W * H * 3); i++) {
+    const c = first + i, col = c & 15, row = 31 - (c >> 4), at = data + (row + 1) * edge * line + (col + 1) * edge * 3 + row * H * line + col * W * 3;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const d = at + (H - 1 - y) * line + x * 3, s = (i * H + y) * W * 3 + x * 3; out[d] = glyphs[s + 2]; out[d + 1] = glyphs[s + 1]; out[d + 2] = glyphs[s]; }
+  }
+  return out;
+}
+// chars: 54 bytes for each character
+function patchMcm(text, first, chars) {
+  parseMcm(text); let n = -1; // lines after the first one
+  return text.replace(/\S+/g, l => { n++; const c = Math.floor((n - 1) / 64) - first, b = (n - 1) % 64; return n && c >= 0 && c < chars.length && b < 54 ? chars[c][b].toString(2).padStart(8, '0') : l; });
+}
+
 // ---- picture to tiles
 // Groups n cells that look alike until no more than budget groups are left. feats holds dims numbers per cell
 function shareTiles(n, dims, feats, budget, weight) {
@@ -403,4 +419,4 @@ function screenCodes(base, cols, rows, lines, turn, glyphs, values, big) {
 }
 const perRow = (codes, cols, rows) => Array.from({ length: rows }, (_, y) => { let n = 0; for (let x = 0; x < cols; x++) if (codes[y * cols + x]) n++; return n; });
 
-if (typeof module !== 'undefined') module.exports = { PIC_COLS, PIC_ROWS, LINES, LINE_LEN, TILE_BASE, TILES, KEY, fromBase64, inflate, crc32, zip, parseBmpFont, buildBmpFont, parseMcm, buildMcm, shareTiles, makeTiles, drawTile, patches, paintPatches, toMono, buildScreen, fitScreen, lettersBox, turnGlyph, SAMPLE, formatLine, charactersIn, STEP, commands, linkLoad, screenCodes, perRow, COMMON, inkOf, drawWithLetters, drawWithBlocks, BAR, closeBars, BLOCK, bigText, lineStart, typed, designBytes, bake, writeHex };
+if (typeof module !== 'undefined') module.exports = { PIC_COLS, PIC_ROWS, LINES, LINE_LEN, TILE_BASE, TILES, KEY, fromBase64, inflate, crc32, zip, parseBmpFont, buildBmpFont, parseMcm, buildMcm, shareTiles, makeTiles, drawTile, patches, paintPatches, toMono, buildScreen, fitScreen, lettersBox, turnGlyph, SAMPLE, formatLine, charactersIn, STEP, commands, linkLoad, screenCodes, perRow, COMMON, inkOf, drawWithLetters, drawWithBlocks, BAR, closeBars, BLOCK, bigText, lineStart, typed, patchBmpFont, patchMcm, designBytes, bake, writeHex };

@@ -73,6 +73,7 @@ code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 </style>
 <aside class="side">
   <div class="top" id="s-top"><h1>Betaflight Background Text Maker</h1><a class="gh" href="https://github.com/Jovills/beta-flight-background-text-maker" target="_blank" rel="noopener">GitHub</a></div>
+  <div id="s-mode"><div class="seg" role="radiogroup" aria-label="What to change"><label><input type="radio" name="mode" value="text" id="mode-text" checked>My own text screen</label><label><input type="radio" name="mode" value="logo" id="mode-logo">The Betaflight logo</label></div></div>
 
   <section class="card" id="s-text">
     <label class="f"><span>Big text</span><input type="text" id="b-text" data-k="big.text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Your name"></label>
@@ -142,8 +143,31 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
     <div class="f"><span>The same as commands for Betaflight's CLI tab</span><textarea id="cmds" readonly spellcheck="false" aria-label="Commands"></textarea><div class="row"><button id="copy">Copy commands</button><span class="stat" id="copyState" role="status"></span></div></div>
   </div></details>
 
+  <section class="card only-logo" id="l-pic">
+    <div class="f"><span>Goggles</span><div class="seg" role="radiogroup" aria-label="Goggles for the logo"><label><input type="radio" name="lkind" value="hdz" id="lk-hdz" checked>HDZero</label><label><input type="radio" name="lkind" value="mono" id="lk-mono">Analog</label></div></div>
+    <h2>Your logo</h2>
+    <p class="hint">Any picture you like, in place of the Betaflight logo that shows when the drone starts.</p>
+    <div class="drop" id="ldrop"><button id="lpick">Import a picture</button><span class="hint" id="lhint">Or drop or paste one here.</span><input type="file" id="lfile" accept="image/*" hidden></div>
+    <div id="lset" class="f" style="gap:9px" hidden>
+      <label class="f"><span>Size</span><input type="range" id="l-zoom" min="20" max="400" step="2"></label>
+      <label class="f" id="l-levelBox"><span>White above</span><input type="range" id="l-level" min="10" max="245"></label>
+      <div class="row"><label class="tick"><input type="checkbox" id="l-cut">Cut out background</label><label class="tick"><input type="checkbox" id="l-invert">Invert</label><label class="tick" id="l-dotsBox"><input type="checkbox" id="l-dots">Dots for greys</label><button class="plain" id="l-centre">Centre</button></div>
+    </div>
+  </section>
+  <section class="card only-logo" id="l-font">
+    <h2>Your font</h2>
+    <p class="hint" id="l-fontHint"></p>
+    <div class="row"><button id="l-import">Import your font</button><button class="plain" id="l-stock" hidden>Use the standard font</button><input type="file" id="l-fontFile" multiple hidden></div>
+    <p class="stat" id="l-fontState" role="status"></p>
+  </section>
+  <div class="export only-logo" id="l-export">
+    <div class="row"><button class="primary" id="l-write">Write logo to drone</button><button id="l-get">Get font file</button></div>
+    <p class="stat" id="l-state" role="status"></p>
+    <p class="hint" id="l-how"></p>
+  </div>
+
   <div class="export" id="s-export">
-    <div class="f"><label for="board" class="lab">Flight controller</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="board" class="grow" list="boardList" placeholder="Type its name" autocomplete="off" spellcheck="false"><button id="ask" data-if="usb" style="flex:none;min-height:40px">Read from drone</button></div><datalist id="boardList"></datalist></div>
+    <div class="f"><label for="board" class="lab">Flight controller</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="board" class="grow" list="boardList" placeholder="Type its name" autocomplete="off" spellcheck="false"><button id="ask" data-if="usb" style="flex:none;min-height:40px">Read from drone</button></div><datalist id="boardList"></datalist><p class="hint" id="boardInfo" hidden></p></div>
     <div class="row"><button class="primary" id="get">Get firmware file</button><button id="write" data-if="usb" title="For a drone that already has this firmware">Write to drone</button></div>
     <p class="stat" id="state" role="status"></p>
     <button class="plain" id="howBtn">How do I put it on the drone?</button>
@@ -151,12 +175,14 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
 </aside>
 
 <style>
+[data-mode=logo] :is(#s-text,#s-info,#s-pic,#s-style,#more,#s-export,#s-view,#looks,#how),:root:not([data-mode=logo]) .only-logo{display:none!important}
+#l-pic{border-top:0!important;margin-top:0!important}
 .stage{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:12px;min-height:0}
 .glass{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;background:var(--stage);color:#e6ebdc;border-radius:8px;padding:10px 14px;min-height:0}
 .glass .row{justify-content:space-between}
 .glass button{min-height:34px;background:#20251a;border-color:#3a4230;color:#e6ebdc;font-size:13px}.glass button:hover:not(:disabled){border-color:#8b957c}
 .fit{display:grid;place-items:center;min-height:0;container-type:size}
-#view{display:block;aspect-ratio:var(--ratio,1.7778);width:min(100cqw,100cqh*var(--ratio,1.7778));touch-action:none;cursor:grab;border-radius:4px}#view.held{cursor:grabbing}
+#view,#lview{display:block;aspect-ratio:var(--ratio,1.7778);width:min(100cqw,100cqh*var(--ratio,1.7778));touch-action:none;cursor:grab;border-radius:4px}#view.held{cursor:grabbing}
 .glass p{font-size:14px;min-height:20px;text-align:center;color:#c3cbb6}
 #warn{color:#ff9d95}
 .looks{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(96px,1fr);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px}
@@ -169,6 +195,11 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
     <div class="row"><strong>Goggle view</strong><span class="row"><button id="tidy" hidden>Tidy up</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="fresh">Start over</button></span></div>
     <div class="fit"><canvas id="view" width="1280" height="720" tabindex="0" aria-label="View through the goggles. Click a text to change it, or drag it to move it."></canvas></div>
     <p><span id="note"></span><span id="warn" role="alert"></span></p>
+  </div>
+  <div class="glass only-logo" id="l-view">
+    <div class="row"><strong>Goggle view at start-up</strong></div>
+    <div class="fit"><canvas id="lview" width="1280" height="720" aria-label="View through the goggles with your logo. Drag the logo to move it."></canvas></div>
+    <p id="l-note"></p>
   </div>
   <div class="looks" id="looks" role="group" aria-label="Presets"></div>
 
@@ -185,9 +216,9 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
   .app{display:flex;flex-direction:column;height:auto}
   .side,.stage{display:contents}
   .app>*,.side>*{background:var(--panel)}
-  #s-top{order:0;padding:12px 16px}
-  #s-view{order:1;position:sticky;top:0;z-index:4;border-radius:0;padding:8px 10px;grid-template-rows:auto auto auto;background:var(--stage)}
-  .fit{container-type:inline-size}#view{width:100%;max-height:44vh;width:min(100cqw,44vh*var(--ratio,1.7778))}
+  #s-top,#s-mode{order:0;padding:12px 16px}#s-mode{padding-top:0}#l-pic{order:2}#l-font{order:3}#l-export{order:8;position:static}
+  #s-view,#l-view{order:1;position:sticky;top:0;z-index:4;border-radius:0;padding:8px 10px;grid-template-rows:auto auto auto;background:var(--stage)}
+  .fit{container-type:inline-size}#view,#lview{width:100%;max-height:44vh;width:min(100cqw,44vh*var(--ratio,1.7778))}
   #s-text{order:2;padding-top:14px}.looks{order:3;padding:14px 16px 4px;grid-auto-columns:132px;background:var(--panel)}
   #s-info{order:4}#s-pic{order:5}#s-style{order:6}#more{order:7}#s-export{order:8;position:static;padding-bottom:24px!important}
   .card+.card{margin-top:0;border-top:0}.side>.card{padding-top:16px}#more{padding-top:12px}

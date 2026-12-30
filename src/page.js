@@ -326,7 +326,7 @@ async function saveFile(filename, data) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
 }
 const whyNot = e => e instanceof TypeError || e?.message === 'offline' ? 'Could not get the firmware. Check your internet connection and try again.' : e?.message === 'damaged' ? 'The firmware did not arrive in one piece. Try again in a few minutes.' : e?.code === 'declined' ? 'Not saved.' : hosted ? 'Saving is not possible in this view. Open the page from GitHub or as a file on your computer.' : 'Something went wrong while making the file. Reload the page and try again.';
-const say = (text, k = '') => { const s = $('state'); s.textContent = text; s.dataset.k = k; };
+const sayIn = id => (text, k = '') => { const s = $(id); s.textContent = text; s.dataset.k = k; }, say = sayIn('state'), sayText = say;
 // The firmware for every board lies next to the source on GitHub. index.json has their names and what is in each file
 const FROM = 'https://raw.githubusercontent.com/Jovills/beta-flight-background-text-maker/firmware/'; let boards = null;
 async function getBoards() {
@@ -343,7 +343,7 @@ $('get').onclick = async () => {
   try {
     const r = await findBoard($('board').value); if (!r) { $('board').focus(); return say('There is no flight controller with that name. Pick one from the list.', 'err'); }
     const image = await getImage(r), board = r.target; say('Putting your design in…'); await settled();
-    const hex = writeHex(bake(image, design()), r.parts, r.start), name = `${bigShown().replace(/[^A-Za-z0-9-]+/g, ' ').trim().replace(/ /g, '-') || 'text'}_${board}`, files = [[name + '.hex', new TextEncoder().encode(hex)], ...needsFont() ? await fontFiles() : []]; let file = name + '.hex', data = files[0][1];
+    const hex = writeHex(bake(image, design()), r.parts, r.start), name = `betaflight_2026.6.2_${r.mcu}_${board}_${bigShown().replace(/[^A-Za-z0-9-]+/g, ' ').trim().replace(/ /g, '-') || 'text'}`, files = [[name + '.hex', new TextEncoder().encode(hex)], ...needsFont() ? await fontFiles() : []]; let file = name + '.hex', data = files[0][1];
     if (hosted || files.length > 1) { for (const f of files) { const p = await pack(f[1]); if (p) f.push(p); } file = name + '.zip'; data = zip(files); }
     await saveFile(file, data); say(`Saved ${file}`, 'ok'); $('howFile').textContent = file.endsWith('zip') ? `Your file is ${file}. Unzip it first.` : `Your file is ${file}.`; how(true);
   } catch (e) { say(whyNot(e), 'err'); } finally { b.disabled = !!blocked; }
@@ -353,15 +353,18 @@ $('howBtn').onclick = () => how(true); $('howClose').onclick = () => { how(false
 
 // ---- the USB cable
 let usb = 'serial' in navigator; try { if (document.featurePolicy?.allowsFeature('serial') === false) usb = false; } catch { /* then it is allowed */ }
-const TROUBLE = { busy: 'The port is in use. Close Betaflight Configurator and try again.', silent: 'The drone did not answer. Close Betaflight Configurator, check the cable and try again.', unplugged: 'The connection was lost. Nothing was saved.', refused: 'The drone refused a line, so nothing was saved. Try again.', firmware: 'This drone does not have the text maker firmware yet. Get the firmware file and flash it once. After that you can write new text from here.' };
-async function overCable(job) { let port; try { port = await navigator.serial.requestPort(); } catch { return say(''); } root.dataset.cable = '1'; $('write').disabled = true; try { await job(port); } catch (e) { say(TROUBLE[e.message] || 'The cable did not work. Unplug it, plug it in again and retry.', 'err'); } finally { delete root.dataset.cable; $('write').disabled = !!blocked; } }
+const TROUBLE = { busy: 'The port is in use. Close Betaflight Configurator and try again.', silent: 'The drone did not answer. Close Betaflight Configurator, check the cable and try again.', unplugged: 'The connection was lost. Nothing was saved.', notbf: 'This is not a drone with Betaflight.', noanalog: 'This drone is not set up for analog video, so it has no font to write to. For HDZero, choose HDZero at the top: that font is on the goggles.', nochip: 'The OSD chip did not take it. Plug in the battery too, then try again.', refused: 'The drone refused a line, so nothing was saved. Try again.', firmware: 'This drone does not have the text maker firmware yet. Get the firmware file and flash it once. After that you can write new text from here.' };
+async function overCable(job, say = sayText) { let port; try { port = await navigator.serial.requestPort(); } catch { return say(''); } root.dataset.cable = '1'; $('write').disabled = true; try { await job(port); } catch (e) { say(TROUBLE[e.message] || 'The cable did not work. Unplug it, plug it in again and retry.', 'err'); } finally { delete root.dataset.cable; $('write').disabled = !!blocked; } }
 $('write').onclick = () => overCable(async port => {
-  await settled(); say('Writing…'); await writeDesign(port, $('cmds').value, part => say(`Writing… ${Math.round(part * 100)}%`)); say(needsFont() ? 'Written. The drone restarts. The picture also needs the new font: get the firmware file, it is in the ZIP.' : 'Written. The drone restarts and shows it.', 'ok');
+  await settled(); say('Writing…'); const name = await writeDesign(port, $('cmds').value, (part, n) => say(`Writing${n && ' to ' + n}… ${Math.round(part * 100)}%`)), to = `Written${name && ' to ' + name}. The drone`; say(needsFont() ? to + ' restarts. The picture also needs the new font: get the firmware file, it is in the ZIP.' : to + ' restarts and shows it.', 'ok');
 });
-$('board').onchange = () => { say(''); writeStore(BOARD, $('board').value.trim()); };
+// The exact name from Betaflight, with its maker, so that it is clear what the file is for
+async function showBoard() { const t = $('board').value, b = t.trim() && await findBoard(t).catch(() => null), p = $('boardInfo'); if ($('board').value !== t) return; p.hidden = !b; if (b) p.textContent = `${b.target}${b.maker && ' by ' + b.maker}, ${b.mcu}${b.board !== b.target ? `. The drone calls itself ${b.board}` : ''}`; }
+$('board').addEventListener('input', showBoard);
+$('board').onchange = () => { showBoard(); say(''); writeStore(BOARD, $('board').value.trim()); };
 $('ask').onclick = () => overCable(async port => {
   say('Asking the drone…'); const name = await readBoard(port); if (!name) return say('The drone did not say which board it is.', 'err'); let b; try { b = await findBoard(name); } catch (e) { return say(whyNot(e), 'err'); }
-  if (!b) return say(`This drone has a ${name}. There is no firmware for it here.`, 'err'); $('board').value = b.target; writeStore(BOARD, b.target); say(`This drone has a ${b.target}.`, 'ok');
+  if (!b) return say(`This drone has a ${name}. There is no firmware for it here.`, 'err'); $('board').value = b.target; showBoard(); writeStore(BOARD, b.target); say(`This drone has a ${b.target}.`, 'ok');
 });
 
 // ---- store, undo
@@ -470,8 +473,8 @@ function freeSpace() {
 }
 $('pickBtn').onclick = () => $('pickFile').click(); $('pickFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importPicture(f); };
 $('noPic').onclick = () => { state.pic = null; if (sel === 'pic') sel = null; redo(); };
-for (const n of ['dragover', 'dragleave', 'drop']) document.addEventListener(n, e => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); $('drop').classList.toggle('over', n === 'dragover'); const f = n === 'drop' && e.dataTransfer.files[0]; if (f) /json/.test(f.type) || f.name.endsWith('.json') ? openDesign(f) : importPicture(f); });
-document.addEventListener('paste', e => { const f = [...e.clipboardData?.files || []].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); importPicture(f); } });
+for (const n of ['dragover', 'dragleave', 'drop']) document.addEventListener(n, e => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); $('drop').classList.toggle('over', n === 'dragover'); const f = n === 'drop' && e.dataTransfer.files[0]; if (f && logoMode()) takeFiles([...e.dataTransfer.files]); else if (f) /json/.test(f.type) || f.name.endsWith('.json') ? openDesign(f) : importPicture(f); });
+document.addEventListener('paste', e => { const f = [...e.clipboardData?.files || []].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); logoMode() ? takeLogo(f) : importPicture(f); } });
 
 // ---- clicking and moving things in the view
 const cellAt = e => { const r = view.getBoundingClientRect(); return [((e.clientX - r.left) / r.width * sys.view[0] - sys.at[0]) / sys.zoom / sys.W, ((e.clientY - r.top) / r.height * sys.view[1] - sys.at[1]) / sys.zoom / sys.H]; };
@@ -515,10 +518,90 @@ $('openBtn').onclick = () => $('openFile').click(); $('openFile').onchange = e =
 async function openDesign(file) { try { await load(JSON.parse(await file.text())); commit(); } catch { say('That file is not a design saved from this page.', 'err'); } }
 async function load(b) { const s = mend(b?.state); if (!s) throw Error(); if (b.image?.url?.startsWith('data:image/')) images[b.image.id] = { url: b.image.url }; if (s.pic && !images[s.pic.id]) s.pic = null; state = s; sel = null; await adopt(); }
 
+// ---- the Betaflight logo: characters 160 to 255 of the font, 24 wide and 4 high. Ordinary Betaflight shows them at start-up
+const LOGO = 160, logoMode = () => root.dataset.mode === 'logo', lsay = sayIn('l-state'), ownFont = {}; // hd, fhd: file as bytes, mono: text
+const logo = { kind: 'hdz', im: null, zoom: 100, x: 0, y: 0, cut: false, invert: false, level: 128, dots: false };
+const CELL = { hd: [24, 36], fhd: [36, 54], mono: [12, 18] }, PLACE = { hdz: { cols: 50, rows: 18, view: [1280, 720], at: [40, 36], zoom: 1 }, mono: { cols: 30, rows: 16, view: [1080, 864], at: [0, 0], zoom: 3 } };
+const FILES = { hd: 'BTFL_000.bmp', fhd: 'BTFL_FHD_000.bmp' };
+// The logo as RGBA, or null if there is no picture. The size is relative to filling the whole field
+function logoPixels(kind) {
+  if (!logo.im) return null; const [W, H] = CELL[kind], w = 24 * W, h = 4 * H, wide = kind === 'mono' ? 16 / 15 : 1, pic = cutOut(logo.im, logo.cut), k = Math.min(w * wide / pic.width, h / pic.height) * logo.zoom / 100, c = newCanvas(w, h), g = pen(c);
+  g.imageSmoothingQuality = 'high'; g.translate(w / 2 + logo.x * W, h / 2 + logo.y * H); g.scale(k / wide, k); g.drawImage(pic, -pic.width / 2, -pic.height / 2); const im = g.getImageData(0, 0, w, h), p = im.data;
+  for (let i = 0; i < p.length; i += 4) { p[i + 3] = p[i + 3] > 127 ? 255 : 0; if (logo.invert) for (const o of [0, 1, 2]) p[i + o] = 255 - p[i + o]; if (p[i] === KEY && p[i + 1] === KEY && p[i + 2] === KEY) p[i + 1] = KEY + 1; } // that grey means see-through
+  if (kind === 'mono') { toMono(p, w, logo.level, logo.dots); outline(p, w); } return im;
+}
+// Cut into characters, HDZero: RGB in one piece, analog: 54 bytes each
+function logoChars(kind) {
+  const [W, H] = CELL[kind], p = logoPixels(kind).data, w = 24 * W, mono = kind === 'mono', out = mono ? [] : new Uint8Array(96 * W * H * 3).fill(KEY);
+  for (let c = 0; c < 96; c++) { const x0 = c % 24 * W, y0 = (c / 24 | 0) * H, b = new Uint8Array(54); for (let i = 0; i < W * H; i++) { const s = ((y0 + (i / W | 0)) * w + x0 + i % W) * 4; if (mono) b[i >> 2] |= (!p[s + 3] ? 1 : p[s] > 127 ? 2 : 0) << (6 - 2 * (i & 3)); else if (p[s + 3]) out.set(p.subarray(s, s + 3), (c * W * H + i) * 3); } if (mono) out.push(b); }
+  return out;
+}
+// The letters of the font that is in use, as RGBA
+function logoFont(kind) {
+  const key = kind + 'Seen'; if (!ownFont[kind]) { const old = state.font; state.font = 'betaflight'; const set = letters(kind); state.font = old; return c => c < LOGO ? letterRGBA(set, c, 0) : null; }
+  const raw = ownFont[key] ||= kind === 'mono' ? parseMcm(ownFont.mono) : parseBmpFont(ownFont[kind], ...CELL[kind]), [W, H] = CELL[kind], n = W * H;
+  return c => { const out = new Uint8Array(n * 4); for (let i = 0; i < n; i++) if (kind === 'mono') { const v = raw[c * n + i]; if (!(v & 1)) out.set([v * 127.5, v * 127.5, v * 127.5, 255], i * 4); } else { const s = (c * n + i) * 3; if (raw[s] !== KEY || raw[s + 1] !== KEY || raw[s + 2] !== KEY) { out.set(raw.subarray(s, s + 3), i * 4); out[i * 4 + 3] = 255; } } return out; };
+}
+const lv = $('lview'), lsheet = newCanvas(1, 1);
+function paintLogo() {
+  if (!logoMode() || !fonts) return; const mono = logo.kind === 'mono', p = PLACE[logo.kind], shown = mono ? 'mono' : 'hd', [W, H] = CELL[shown], g = lv.getContext('2d'), glyph = logoFont(shown); [lv.width, lv.height] = p.view; lv.style.setProperty('--ratio', mono ? 4 / 3 : 16 / 9);
+  g.drawImage(scene(mono), 0, 0, ...p.view); lsheet.width = p.cols * W; lsheet.height = p.rows * H; const s = lsheet.getContext('2d'), put = (c, x, y) => { const r = glyph(c); if (r) s.putImageData(new ImageData(new Uint8ClampedArray(r), W, H), x * W, y * H); };
+  const mx = p.cols >> 1, my = p.rows >> 1, im = logoPixels(shown), text = (t, x, y) => [...t].forEach((c, i) => c !== ' ' && put(c.charCodeAt(0), x + i, y));
+  if (im) s.putImageData(im, (mx - 12) * W, (my - 5) * H); else for (let i = 0; i < 96; i++) put(LOGO + i, mx - 12 + i % 24, my - 5 + (i / 24 | 0));
+  text('V2026.6.2', mx + 2, my); text('MENU:THR MID', mx - 8, my + 2); text('+ YAW LEFT', mx - 4, my + 3); text('+ PITCH UP', mx - 4, my + 4);
+  g.imageSmoothingEnabled = !mono; const z = p.zoom; g.drawImage(lsheet, ...p.at, lsheet.width * z, lsheet.height * z);
+  const box = [p.at[0] + (mx - 12) * W * z, p.at[1] + (my - 5) * H * z, 24 * W * z, 4 * H * z]; if (!im) { g.setLineDash([14, 10]); g.lineWidth = 3; g.strokeStyle = '#fff'; g.strokeRect(...box); if (!ownFont[shown]) { g.fillStyle = '#fff'; g.font = '600 34px system-ui, sans-serif'; g.textAlign = 'center'; g.shadowColor = '#000'; g.shadowBlur = 8; g.fillText('Your logo goes here', box[0] + box[2] / 2, box[1] + box[3] / 2 + 12); g.shadowBlur = 0; } g.setLineDash([]); }
+}
+function syncLogo() {
+  const mono = logo.kind === 'mono', own = mono ? ownFont.mono : ownFont.hd || ownFont.fhd; $('lset').hidden = !logo.im; $('l-levelBox').hidden = $('l-dotsBox').hidden = !mono; $('lpick').textContent = logo.im ? 'Import another picture' : 'Import a picture';
+  for (const k of ['zoom', 'level']) $('l-' + k).value = logo[k]; for (const k of ['cut', 'invert', 'dots']) $('l-' + k).checked = logo[k]; $('l-write').hidden = !mono || !usb; $('l-get').classList.toggle('primary', $('l-write').hidden); $('l-stock').hidden = !own; $('l-fontFile').accept = mono ? '.mcm' : '.bmp';
+  $('l-fontHint').textContent = mono ? (usb ? 'Write logo to drone changes only the logo. The letters on your drone stay the way they are, so you don\'t need to import anything. ' : '') + 'For a font file, import the .mcm font you use, or the standard Betaflight font is taken.' : 'HDZero keeps the font on the SD card of the goggles, not on the drone. If you have your own, import it from resource/OSD/FC on that card. Only the logo in it changes. Otherwise the standard font is taken.';
+  $('l-fontState').textContent = !own ? '' : mono ? 'Using your own font.' : ownFont.hd && ownFont.fhd ? 'Using your own font, both sizes.' : `Using your own ${ownFont.hd ? FILES.hd : FILES.fhd}. The other size comes from the standard font.`; $('l-fontState').dataset.k = 'ok';
+  $('l-how').textContent = mono ? 'Then restart the drone. With the font file: Configurator, OSD tab, Font Manager, Open Font File, Upload Font.' : 'Unzip it onto the top level of the SD card, then restart the goggles. Only goggles with this font show your logo.';
+  $('l-note').textContent = !logo.im ? '' : 'Drag the logo to move it. It shows with ordinary Betaflight, no flashing needed. My own text screen takes its place if that is switched on.'; paintLogo();
+}
+async function takeLogo(file) {
+  const el = new Image(), url = URL.createObjectURL(file); el.src = url; try { await el.decode(); } catch { $('lhint').textContent = 'This browser can\'t open that file as a picture. Try a PNG or JPG.'; return; }
+  const w = el.naturalWidth || 600, h = el.naturalHeight || 600, k = Math.min(1, 1128 / Math.max(w, h)), c = newCanvas(w * k, h * k); pen(c).drawImage(el, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+  logo.im = { c }; const { plain, level } = study(logo.im); Object.assign(logo, { zoom: 100, x: 0, y: 0, cut: plain, invert: false, level }); $('lhint').textContent = 'Or drop or paste one here.'; lsay(''); syncLogo();
+}
+async function takeFonts(files) {
+  try {
+    for (const f of files) {
+      if (/\.mcm$/i.test(f.name)) { const t = await f.text(); parseMcm(t); ownFont.mono = t; delete ownFont.monoSeen; logo.kind = 'mono'; continue; }
+      const b = new Uint8Array(await f.arrayBuffer()); let kind = null, why; for (const k of ['hd', 'fhd']) try { parseBmpFont(b, ...CELL[k]); kind = k; break; } catch (e) { why = e; } if (!kind) throw why; ownFont[kind] = b; delete ownFont[kind + 'Seen']; logo.kind = 'hdz';
+    }
+    $('lk-' + logo.kind).checked = true; syncLogo();
+  } catch { syncLogo(); $('l-fontState').textContent = 'That is not a Betaflight font. HDZero fonts are called BTFL_000.bmp and BTFL_FHD_000.bmp, analog fonts end in .mcm.'; $('l-fontState').dataset.k = 'err'; }
+}
+const takeFiles = files => { const font = files.filter(f => /\.mcm$|^btfl_.*\.bmp$/i.test(f.name)); if (font.length) takeFonts(font); else if (files[0]) takeLogo(files[0]); };
+document.querySelectorAll('[name=mode]').forEach(r => r.addEventListener('change', () => { root.dataset.mode = r.value; if (logoMode()) syncLogo(); }));
+document.querySelectorAll('[name=lkind]').forEach(r => r.addEventListener('change', () => { logo.kind = r.value; lsay(''); syncLogo(); }));
+$('lpick').onclick = () => $('lfile').click(); $('lfile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) takeLogo(f); };
+$('l-import').onclick = () => $('l-fontFile').click(); $('l-fontFile').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) takeFonts(f); };
+$('l-stock').onclick = () => { for (const k of logo.kind === 'mono' ? ['mono'] : ['hd', 'fhd']) { delete ownFont[k]; delete ownFont[k + 'Seen']; } syncLogo(); };
+for (const k of ['zoom', 'level', 'cut', 'invert', 'dots']) $('l-' + k).addEventListener('input', e => { logo[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; paintLogo(); });
+$('l-centre').onclick = () => { logo.x = logo.y = 0; paintLogo(); };
+let pull = null; lv.addEventListener('pointerdown', e => { if (logo.im) { pull = { x: e.clientX, y: e.clientY, lx: logo.x, ly: logo.y }; lv.setPointerCapture(e.pointerId); } });
+lv.addEventListener('pointermove', e => { if (!pull) return; const p = PLACE[logo.kind], [W, H] = CELL[logo.kind === 'mono' ? 'mono' : 'hd'], k = p.view[0] / lv.getBoundingClientRect().width / p.zoom; logo.x = clamp(pull.lx + (e.clientX - pull.x) * k / W, -24, 24); logo.y = clamp(pull.ly + (e.clientY - pull.y) * k / H, -4, 4); paintLogo(); });
+for (const n of ['pointerup', 'pointercancel']) lv.addEventListener(n, () => { pull = null; });
+const needPicture = () => { if (logo.im) return false; lsay('Import a picture for your logo first.', 'err'); return true; };
+$('l-get').onclick = async () => {
+  if (needPicture()) return; const b = $('l-get'); b.disabled = true; lsay('Making the font…'); await new Promise(ok => setTimeout(ok, 20));
+  try {
+    if (logo.kind === 'mono') { let t = ownFont.mono; if (!t) { const px = new Uint8Array(256 * 216).fill(1), old = state.font; state.font = 'betaflight'; px.set(letters('mono').raw); state.font = old; t = buildMcm(px); } const data = new TextEncoder().encode(patchMcm(t, LOGO, logoChars('mono'))); await saveFile('my-logo.mcm', data); lsay('Saved my-logo.mcm', 'ok'); }
+    else {
+      const files = []; for (const k of ['hd', 'fhd']) { const [W, H] = CELL[k]; let f = ownFont[k]; if (!f) { const all = new Uint8Array(256 * W * H * 3).fill(KEY); all.set(letters(k).raw); f = buildBmpFont(all, W, H); } const data = patchBmpFont(f, W, H, LOGO, logoChars(k)), p = await pack(data); files.push(['resource/OSD/FC/' + FILES[k], data, ...p ? [p] : []]); }
+      await saveFile('my-logo-font.zip', zip(files)); lsay('Saved my-logo-font.zip', 'ok');
+    }
+  } catch (e) { lsay(whyNot(e), 'err'); } finally { b.disabled = false; }
+};
+$('l-write').onclick = () => { if (needPicture()) return; overCable(async port => { $('l-write').disabled = true; try { const name = await writeFont(port, LOGO, logoChars('mono'), (part, n) => lsay(`Writing the logo to ${n}… ${Math.round(part * 100)}%`)); lsay(`Your logo is on ${name}. Unplug the drone and plug it in again to see it.`, 'ok'); } finally { $('l-write').disabled = false; } }, lsay); };
+
 // ---- start
 start0(); window.claude?.hot?.snapshot?.(() => bundle());
 const start = async kept => {
-  const b = readStore(BOARD); if (typeof b === 'string') $('board').value = b; getBoards().catch(() => { /* asked again when the file is wanted */ }); sync(); paint();
+  const b = readStore(BOARD); if (typeof b === 'string') $('board').value = b; getBoards().then(showBoard).catch(() => { /* asked again when the file is wanted */ }); sync(); paint();
   const [f] = await Promise.all([load1('fonts.json'), ...PRESETS.filter(p => p.font !== 'blocks').map(p => document.fonts?.load(`40px "${p.font}"`).catch(() => {}))]); fonts = f;
   try { await load(kept?.state ? kept : readStore(STORE)); } catch { start0(); await adopt(); }
   now = JSON.stringify(state); buttons(); root.dataset.ready = '1';
