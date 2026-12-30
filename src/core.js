@@ -346,11 +346,11 @@ function writeHex(image, parts, start) {
 // The video transmitter queues whole rows in a 256 byte ring, sends 32 bytes per step and overwrites what does not fit.
 // The goggles throw away rows of 64 bytes or more, which is a row with all 50 cells in use.
 // It goes around all rows, starting anywhere, and then leaves out three rounds. Only after a change it goes around twice:
-// a very full screen can lose a few rows there, which come back with the next round, less than a tenth of a second later.
+// (210 of its 256 bytes leave room for that) a very full screen can lose a few rows there, which come back with the next round, less than a tenth of a second later.
 function linkLoad(perRow) {
   let peak = 0; const n = perRow.length, widest = Math.max(...perRow), bytes = perRow.map(v => 13 + v + Math.ceil(v / 8));
   for (let from = 0; from < n; from++) { let queue = 22; for (let i = 0; i < n; i++) { queue = Math.max(0, queue - 32) + bytes[(from + i) % n]; peak = Math.max(peak, queue); } }
-  return { load: peak / 250, ok: peak <= 250 && widest <= 49, widest };
+  return { load: peak / 210, ok: peak <= 210 && widest <= 49, widest };
 }
 // ---- pictures out of the letters and symbols that every pair of goggles has
 // Only characters with the same meaning in every Betaflight font: no logo pieces, no battery or warning symbols

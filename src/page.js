@@ -360,8 +360,9 @@ $('write').onclick = () => overCable(async port => {
 });
 // The exact name from Betaflight, with its maker, so that it is clear what the file is for
 async function showBoard() { const t = $('board').value, b = t.trim() && await findBoard(t).catch(() => null), p = $('boardInfo'); if ($('board').value !== t) return; p.hidden = !b; if (b) p.textContent = `${b.target}${b.maker && ' by ' + b.maker}, ${b.mcu}${b.board !== b.target ? `. The drone calls itself ${b.board}` : ''}`; }
-$('board').addEventListener('input', showBoard);
-$('board').onchange = () => { showBoard(); say(''); writeStore(BOARD, $('board').value.trim()); };
+// While typing, never when leaving the field: the button must not move under a click
+$('board').addEventListener('input', () => { say(''); showBoard(); });
+$('board').onchange = () => { writeStore(BOARD, $('board').value.trim()); };
 $('ask').onclick = () => overCable(async port => {
   say('Asking the drone…'); const name = await readBoard(port); if (!name) return say('The drone did not say which board it is.', 'err'); let b; try { b = await findBoard(name); } catch (e) { return say(whyNot(e), 'err'); }
   if (!b) return say(`This drone has a ${name}. There is no firmware for it here.`, 'err'); $('board').value = b.target; showBoard(); writeStore(BOARD, b.target); say(`This drone has a ${b.target}.`, 'ok');
