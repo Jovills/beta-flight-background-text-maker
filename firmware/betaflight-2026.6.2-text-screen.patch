@@ -27,7 +27,7 @@ index 5dd11e1..0a5b6b5 100644
              rx/rx_bind.c \
              io/vtx_msp.c \
 diff --git a/src/main/cli/cli.c b/src/main/cli/cli.c
-index a42aa16..7fa3243 100644
+index a42aa16..9d825ae 100644
 --- a/src/main/cli/cli.c
 +++ b/src/main/cli/cli.c
 @@ -150,6 +150,7 @@ bool cliMode = false;
@@ -38,7 +38,7 @@ index a42aa16..7fa3243 100644
  #include "pg/rx.h"
  #include "pg/rx_pwm.h"
  #include "pg/rx_spi_cc2500.h"
-@@ -7962,6 +7963,243 @@ RAM_CODE static void cliDshotTelemetryInfo(const char *cmdName, char *cmdline)
+@@ -7962,6 +7963,252 @@ RAM_CODE static void cliDshotTelemetryInfo(const char *cmdName, char *cmdline)
  
  #endif
  
@@ -69,7 +69,10 @@ index a42aa16..7fa3243 100644
 +
 +    cliPrintLine("prearm reset");
 +    cliPrintLinef("prearm show %s", prearmShowNames[config->show ? 1 : 0]);
-+    cliPrintLinef("prearm osd %s", config->showOsd ? "on" : "off");
++    cliPrintLinef("prearm osd %s", PREARM_SHOWS_OSD(config) ? "on" : "off");
++    if (PREARM_STICKS(config)) {
++        cliPrintLinef("prearm sticks %d", PREARM_STICKS(config) - 1);
++    }
 +    cliPrintLinef("prearm turn %d", config->turn * 90);
 +    if (config->glyphs[0]) {
 +        cliPrintLinef("prearm glyphs %s", config->glyphs);
@@ -243,7 +246,13 @@ index a42aa16..7fa3243 100644
 +    } else if ((args = checkCommand(cmdline, "osd"))) {
 +        valid = !strcasecmp(args, "on") || !strcasecmp(args, "off");
 +        if (valid) {
-+            config->showOsd = !strcasecmp(args, "on");
++            config->options = (config->options & ~1) | !strcasecmp(args, "on");
++        }
++    } else if ((args = checkCommand(cmdline, "sticks"))) {
++        int row = -1;
++        valid = !strcasecmp(args, "off") || prearmParseNumber(args, UINT8_MAX / 2 - 1, &row);
++        if (valid) {
++            config->options = (row + 1) << 1 | PREARM_SHOWS_OSD(config);
 +        }
 +    } else if ((args = checkCommand(cmdline, "turn"))) {
 +        int angle;
@@ -282,7 +291,7 @@ index a42aa16..7fa3243 100644
  static void printConfig(const char *cmdName, char *cmdline, bool doDiff)
  {
      dumpFlags_t dumpMask = DUMP_MASTER;
-@@ -8103,6 +8341,10 @@ static void printConfig(const char *cmdName, char *cmdline, bool doDiff)
+@@ -8103,6 +8350,10 @@ static void printConfig(const char *cmdName, char *cmdline, bool doDiff)
  
              printRxFailsafe(dumpMask, rxFailsafeChannelConfigs_CopyArray, rxFailsafeChannelConfigs(0), "rxfail");
  
@@ -293,7 +302,7 @@ index a42aa16..7fa3243 100644
  #if ENABLE_FLIGHT_PLAN
              printWaypoint(dumpMask, &flightPlanConfig_Copy, flightPlanConfig(), "waypoint");
  #endif
-@@ -8367,6 +8609,18 @@ const clicmd_t cmdTable[] = {
+@@ -8367,6 +8618,19 @@ const clicmd_t cmdTable[] = {
      CLI_COMMAND_DEF("options", "show build options", NULL, cliOptions),
  #ifndef MINIMAL_CLI
      CLI_COMMAND_DEF("play_sound", NULL, "[<index>]", cliPlaySound),
@@ -302,6 +311,7 @@ index a42aa16..7fa3243 100644
 +    CLI_COMMAND_DEF("prearm", "custom pre-arm screen", "<> | on | off | reset | original\r\n"
 +        "\tshow first|always\r\n"
 +        "\tosd on|off\r\n"
++        "\tsticks <row>|off\r\n"
 +        "\tbigtext [<text>]\r\n"
 +        "\tbig <x> <y> <1|2> <symbol>\r\n"
 +        "\ttext <line> <x> <y> [<text>]\r\n"
@@ -556,10 +566,10 @@ index 580d4d3..92223ae 100644
          // have to draw the element's static layer as well.
 diff --git a/src/main/osd/osd_prearm.c b/src/main/osd/osd_prearm.c
 new file mode 100644
-index 0000000..2135206
+index 0000000..e01c303
 --- /dev/null
 +++ b/src/main/osd/osd_prearm.c
-@@ -0,0 +1,708 @@
+@@ -0,0 +1,760 @@
 +/*
 + * This file is part of Betaflight.
 + *
@@ -649,6 +659,7 @@ index 0000000..2135206
 +// A video transmitter can only pass the screen on to the goggles while it is not receiving a new one, and
 +// every frame sends the whole picture again. A few frames per second are plenty for this screen.
 +#define MSP_FRAME_INTERVAL_US   (240 * 1000)
++#define MSP_STICKS_INTERVAL_US  100000  // so that the sticks move smoothly
 +
 +#define TEXT_BUFFER_SIZE        (PREARM_PICTURE_COLS + 1)
 +#define VALUE_BUFFER_SIZE       24
@@ -681,7 +692,7 @@ index 0000000..2135206
 +
 +bool osdPrearmHidesOsd(void)
 +{
-+    return frame.visible && !prearmConfig()->showOsd;
++    return frame.visible && !PREARM_SHOWS_OSD(prearmConfig());
 +}
 +
 +bool osdPrearmHidesElement(uint8_t item)
@@ -697,7 +708,7 @@ index 0000000..2135206
 +        && !ARMING_FLAG(ARMED)
 +        && !displayIsGrabbed(displayPort)
 +        && displayPort->deviceType == DISPLAYPORT_DEVICE_TYPE_MSP
-+        && cmpTimeUs(currentTimeUs, lastFrameUs) < MSP_FRAME_INTERVAL_US) {
++        && cmpTimeUs(currentTimeUs, lastFrameUs) < (PREARM_STICKS(prearmConfig()) ? MSP_STICKS_INTERVAL_US : MSP_FRAME_INTERVAL_US)) {
 +        return true;
 +    }
 +
@@ -1118,6 +1129,55 @@ index 0000000..2135206
 +    return false;
 +}
 +
++// Two boxes with the positions of the sticks, side by side in the middle of the screen
++#define STICK_BOX_WIDTH         7
++#define STICK_BOX_HEIGHT        5
++#define STICK_BOX_OFFSET        4   // from the middle of the screen
++#define STICK_SPRITES           3   // heights of the dot within a cell
++
++static void addSticks(const displayPort_t *displayPort, uint8_t *cells, int cols, int row)
++{
++    // Left and right stick for radio modes 1 to 4
++    static const struct {
++        uint8_t horizontal;
++        uint8_t vertical;
++    } sticks[4][2] = {
++        { { YAW, PITCH }, { ROLL, THROTTLE } },
++        { { YAW, THROTTLE }, { ROLL, PITCH } },
++        { { ROLL, PITCH }, { YAW, THROTTLE } },
++        { { ROLL, THROTTLE }, { YAW, PITCH } },
++    };
++
++    row -= PREARM_STICKS(prearmConfig()) - 1;
++    if (!PREARM_STICKS(prearmConfig()) || row < 0 || row >= STICK_BOX_HEIGHT) {
++        return;
++    }
++
++    const int mode = constrain(osdConfig()->overlay_radio_mode, 1, 4) - 1;
++    const int innerWidth = STICK_BOX_WIDTH - 2;
++    const int positions = (STICK_BOX_HEIGHT - 2) * STICK_SPRITES;
++
++    for (int i = 0; i < 2; i++) {
++        const int left = middleColumn(displayPort, PREARM_SCREEN_MIDDLE) + (i ? STICK_BOX_OFFSET : -STICK_BOX_OFFSET - STICK_BOX_WIDTH);
++        const int across = constrain(rcData[sticks[mode][i].horizontal], PWM_RANGE_MIN, PWM_RANGE_MAX - 1) - PWM_RANGE_MIN;
++        const int up = constrain(rcData[sticks[mode][i].vertical], PWM_RANGE_MIN, PWM_RANGE_MAX - 1) - PWM_RANGE_MIN;
++        const int x = 1 + across * innerWidth / (PWM_RANGE_MAX - PWM_RANGE_MIN);
++        const int y = positions - 1 - up * positions / (PWM_RANGE_MAX - PWM_RANGE_MIN);
++
++        for (int column = 0; column < STICK_BOX_WIDTH; column++) {
++            const bool side = column == 0 || column == STICK_BOX_WIDTH - 1;
++            const bool edge = row == 0 || row == STICK_BOX_HEIGHT - 1;
++            uint8_t c = side ? (edge ? '+' : SYM_STICK_OVERLAY_VERTICAL) : (edge ? SYM_STICK_OVERLAY_HORIZONTAL : 0);
++            if (column == x && row == 1 + y / STICK_SPRITES) {
++                c = SYM_STICK_OVERLAY_SPRITE_HIGH + y % STICK_SPRITES;
++            }
++            if (c && left + column >= 0 && left + column < cols) {
++                cells[left + column] = c;
++            }
++        }
++    }
++}
++
 +void osdPrearmBeginFrame(const displayPort_t *displayPort)
 +{
 +    // Only a new push of the stick counts, not the one that has just dismissed the post flight statistics
@@ -1128,7 +1188,8 @@ index 0000000..2135206
 +        dismissed = false;
 +        stickWasUp = true;
 +    } else {
-+        if (stickIsUp && !stickWasUp) {
++        // With the stick boxes on, moving the sticks is part of the show. Only arming ends it then
++        if (stickIsUp && !stickWasUp && !PREARM_STICKS(prearmConfig())) {
 +            dismissed = true;
 +        }
 +        stickWasUp = stickIsUp;
@@ -1141,7 +1202,7 @@ index 0000000..2135206
 +    if (frame.visible) {
 +        layOutBigText(displayPort);
 +    }
-+    frame.hasPicture = frame.visible && (frame.bigLength || pictureIsPresent());
++    frame.hasPicture = frame.visible && (frame.bigLength || PREARM_STICKS(prearmConfig()) || pictureIsPresent());
 +    frame.row = 0;
 +    frame.line = 0;
 +    frame.waiting = false;
@@ -1168,6 +1229,7 @@ index 0000000..2135206
 +        uint8_t cells[PREARM_PICTURE_COLS];
 +        memcpy(cells, prearmConfig()->picture[frame.row], sizeof(cells));
 +        addBigText(cells, cols, frame.row);
++        addSticks(displayPort, cells, cols, frame.row);
 +
 +        int first = 0;
 +        while (first < cols && !cells[first]) {
@@ -1335,7 +1397,7 @@ index 16abfa5..09c1ea4 100644
  #define PG_DISPLAY_PORT_FBOSD_CONFIG 566
 diff --git a/src/main/pg/prearm.c b/src/main/pg/prearm.c
 new file mode 100644
-index 0000000..08cc91f
+index 0000000..e5108cf
 --- /dev/null
 +++ b/src/main/pg/prearm.c
 @@ -0,0 +1,138 @@
@@ -1456,7 +1518,7 @@ index 0000000..08cc91f
 +    uint16_t crc = 0xFFFF;
 +
 +    crc = crc16_ccitt(crc, config->show);
-+    crc = crc16_ccitt(crc, config->showOsd);
++    crc = crc16_ccitt(crc, config->options);
 +    crc = crc16_ccitt(crc, config->turn);
 +    crc = crc16_ccitt_update(crc, config->glyphs, strlen(config->glyphs) + 1);
 +
@@ -1479,10 +1541,10 @@ index 0000000..08cc91f
 +#endif // USE_OSD_PREARM_CUSTOM
 diff --git a/src/main/pg/prearm.h b/src/main/pg/prearm.h
 new file mode 100644
-index 0000000..6d6d2bf
+index 0000000..a309172
 --- /dev/null
 +++ b/src/main/pg/prearm.h
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,101 @@
 +/*
 + * This file is part of Betaflight.
 + *
@@ -1560,10 +1622,13 @@ index 0000000..6d6d2bf
 +    char text[PREARM_LINE_LENGTH + 1];
 +} prearmLine_t;
 +
++#define PREARM_SHOWS_OSD(config)    ((config)->options & 1)
++#define PREARM_STICKS(config)       ((config)->options >> 1)
++
 +typedef struct prearmConfig_s {
 +    uint8_t enabled;            // off: Betaflight's own start-up logo and pre-arm screen
 +    uint8_t show;               // prearmShow_e
-+    uint8_t showOsd;            // draw the normal OSD elements too. Warnings are always drawn
++    uint8_t options;            // bit 0: keep the normal OSD on top. The rest: 1 + top row of the stick boxes, 0: no boxes
 +    uint8_t turn;               // prearmTurn_e, direction of the text lines
 +    char glyphs[PREARM_GLYPH_COUNT + 1];
 +    prearmBig_t big;
