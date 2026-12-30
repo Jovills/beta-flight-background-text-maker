@@ -1,0 +1,55 @@
+<div align="center">
+
+# Betaflight Background Text Maker
+
+**Type your own text for the screen in your FPV goggles, and get a Betaflight firmware file with it inside.**
+
+Everyone on HDZero sees it, without a custom font or SD card. Works on 612 flight controllers.
+
+[**Open the tool**](https://jovills.github.io/beta-flight-background-text-maker/) &nbsp;·&nbsp;
+[Picture version for analog](https://github.com/Jovills/Betaflight-custom-background-maker) &nbsp;·&nbsp;
+[Report a problem](https://github.com/Jovills/beta-flight-background-text-maker/issues)
+
+<img src="docs/screenshot.png" alt="The page: text fields on the left, a view through the goggles and eight presets on the right" width="900">
+
+</div>
+
+> **Not tried on a real drone yet.** Everything was tested on Betaflight's simulator and on HDZero's own transmitter and goggle code running on a computer. Take the props off, save your settings first, and please [report](https://github.com/Jovills/beta-flight-background-text-maker/issues) how it goes, with the name of your board.
+
+## How to use
+
+1. **Open the tool**, or download `index.html` and open it. It runs in your browser, and your text and pictures stay there. It only goes online to get the firmware.
+2. **Type your text and pick a preset.** You can also switch on live readings or import a simple logo.
+3. **Choose your flight controller** by name, or press **Read from drone** with the USB cable plugged in (Chrome or Edge, with Betaflight Configurator closed).
+4. **Get the firmware file** and flash it: Configurator → Update Firmware → Load Firmware [Local]. Run `diff all` in the CLI tab and save the text first, because flashing wipes your settings.
+
+The screen shows from power-up until you arm. Push the pitch or throttle stick up to hide it earlier. Warnings always stay on top.
+
+## Changing the text later
+
+- **Over USB:** type the new text and press **Write to drone**. No flashing.
+- **In Betaflight Configurator:** choose **Aircraft name** as the big text. It then follows the name in the Configuration tab.
+- **In the CLI tab:** `prearm bigtext NEW NAME`, then `save`.
+
+`prearm off` and `save` bring back Betaflight's own screen. Do that before a race where the limits get checked.
+
+<div align="center"><img src="docs/presets.png" alt="Four presets: batteries, skulls, drones and a big battery voltage" width="800"></div>
+
+## Good to know
+
+- The firmware is Betaflight **2026.6.2** with the Race Pro options, LED strip support and this one screen. Boards with 512 KB of flash come without GPS.
+- The letters are built from symbols that every pair of HDZero goggles already has. Photos therefore turn out rough, and simple logos work best.
+- **More options** has a full-colour mode. It needs a font file on your goggles' SD card, and only your goggles show it correctly. Analog PAL and NTSC are there too.
+- Not supported: boards with STM32H750, STM32H730, STM32N657 or RP2350.
+
+## For developers
+
+| Folder | What is in it |
+| --- | --- |
+| `src` | The page. `python3 build.py` puts it together into `index.html` |
+| `firmware` | The changes to Betaflight as a patch, and the scripts that build every board |
+| branch `firmware` | The built files, made by the Firmware workflow whenever the patch changes |
+
+## License
+
+[GNU General Public License v3.0](LICENSE). Licences of the letters: [`src/FONT-LICENSES.md`](src/FONT-LICENSES.md). Not affiliated with Betaflight or HDZero.
