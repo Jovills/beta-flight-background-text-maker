@@ -58,6 +58,13 @@ Choose **Analog PAL** or **Analog NTSC**, the same as your camera. If you are no
 
 Without Chrome or Edge, load `background.mcm` from the ZIP with the Font Manager in Configurator's OSD tab instead. The **Line art** preset needs no font at all.
 
+## Fonts
+
+Press **Import a font** under the small text, or drop the file on the page. It takes `.mcm` files for analog, `BTFL_000.bmp` and `BTFL_FHD_000.bmp` for HDZero, or a ZIP with them. You can make or download those at [OSD Lab](https://pawelos.com/osdlab/), [OSD Fonts](https://rotordeck.com/osd-fonts/) or in Betaflight Configurator. An `.mcm` font works on HDZero too.
+
+- **Analog:** the font goes into the OSD chip, so everyone who watches your video sees it, and your normal OSD gets it as well.
+- **HDZero:** the letters come from the goggles. Another font therefore only shows in goggles that have it on their SD card.
+
 ## Or just change the Betaflight logo
 
 Press **The Betaflight logo** at the top, import a picture, and it takes the place of the logo that shows when the drone starts. This works with ordinary Betaflight, without flashing.

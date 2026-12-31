@@ -190,12 +190,20 @@ function ask(op, data) {
 const load1 = async name => { const e = $(name); return e ? JSON.parse(e.textContent) : (await fetch(name)).json(); };
 
 // ---- letters as RGBA, kept per system and font
-const letterSets = {};
+const letterSets = {}, mine = {}; // mine: the imported font. mono, hd and fhd are the pixels of all 256 characters
+const slotOf = kind => { const f = kind === 'mono' || full() ? state.font : 'betaflight'; return `${kind}-${f === 'own' && !mine[kind] && !mine.mono ? 'betaflight' : f}`; };
+const monoRaw = f => { const b = inflate(fromBase64(fonts.mcm[f]), 160 * 54), raw = new Uint8Array(160 * 216); for (let i = 0; i < b.length; i++) for (let k = 0; k < 4; k++) raw[i * 4 + k] = b[i] >> (6 - 2 * k) & 3; return raw; };
 function letters(kind = sys.mono ? 'mono' : 'hd') { // { W, H, n, raw, clear }
-  const slot = kind === 'mono' ? 'mono-' + state.font : kind; if (letterSets[slot]) return letterSets[slot];
-  let set;
-  if (kind === 'mono') { const b = inflate(fromBase64(fonts.mcm[state.font]), 160 * 54), raw = new Uint8Array(160 * 216); for (let i = 0; i < b.length; i++) for (let k = 0; k < 4; k++) raw[i * 4 + k] = b[i] >> (6 - 2 * k) & 3; set = { W: 12, H: 18, n: 1, raw, clear: 1, blank: (f, i) => f[i] & 1 }; }
-  else { const [W, H] = kind === 'hd' ? [24, 36] : [36, 54]; set = { W, H, n: 3, raw: inflate(fromBase64(fonts[kind]), 160 * W * H * 3), clear: KEY, blank: (f, i) => f[i] === KEY && f[i + 1] === KEY && f[i + 2] === KEY }; }
+  let slot = slotOf(kind); if (kind === 'mono' && slot === 'mono-own' && !mine.mono) slot = 'mono-betaflight'; if (letterSets[slot]) return letterSets[slot];
+  const f = slot.slice(kind.length + 1); let set;
+  if (kind === 'mono') set = { W: 12, H: 18, n: 1, raw: f === 'own' ? mine.mono.subarray(0, 160 * 216) : monoRaw(f), clear: 1, blank: (f, i) => f[i] & 1 };
+  else {
+    const [W, H] = kind === 'hd' ? [24, 36] : [36, 54], n = W * H * 3; let raw = f === 'own' && mine[kind] ? mine[kind].subarray(0, 160 * n) : inflate(fromBase64(fonts[kind]), 160 * n);
+    if (f !== 'betaflight' && !(f === 'own' && mine[kind])) { // letters of an analog font, two or three times as big. The coloured symbols stay
+      const from = f === 'own' ? mine.mono : monoRaw(f), z = W / 12; for (let c = 0x20; c < 0x60; c++) if (c !== 0x24) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = from[c * 216 + (y / z | 0) * 12 + (x / z | 0)]; raw.fill(v & 1 ? KEY : v * 127.5, c * n + (y * W + x) * 3, c * n + (y * W + x) * 3 + 3); }
+    }
+    set = { W, H, n: 3, raw, clear: KEY, blank: (f, i) => f[i] === KEY && f[i + 1] === KEY && f[i + 2] === KEY };
+  }
   set.middle = lettersBox(set.raw, set.W, set.H, set.n, set.blank); set.seen = new Map(); return letterSets[slot] = set;
 }
 const letterRaw = (set, code, turn) => turn ? turnGlyph(set.raw, code, set.W, set.H, set.n, turn, set.middle, set.clear) : set.raw.subarray(code * set.W * set.H * set.n, (code + 1) * set.W * set.H * set.n);
@@ -293,7 +301,7 @@ function drawArt(base, art) {
 // ---- presets, each drawn with the text of the moment
 const small = {};
 function smallLetters() { // all characters on one sheet
-  const key = sys.mono ? 'mono-' + state.font : 'hd'; if (small[key]) return small[key]; const set = letters(), c = newCanvas(16 * set.W, 10 * set.H), g = c.getContext('2d');
+  const key = slotOf(sys.mono ? 'mono' : 'hd'); if (small[key]) return small[key]; const set = letters(), c = newCanvas(16 * set.W, 10 * set.H), g = c.getContext('2d');
   for (let i = 1; i < 160; i++) g.putImageData(new ImageData(new Uint8ClampedArray(letterRGBA(set, i, 0)), set.W, set.H), i % 16 * set.W, (i / 16 | 0) * set.H); return small[key] = c;
 }
 function drawLooks() {
@@ -334,13 +342,13 @@ function design() {
 // ---- font files
 // The whole analog font: letters, the pieces of the picture and turned letters. One number a pixel: 0 black, 1 see-through, 2 white
 function monoFont() {
-  const set = letters('mono'), px = new Uint8Array(256 * 216).fill(1); px.set(set.raw);
+  const set = letters('mono'), px = state.font === 'own' && mine.mono ? mine.mono.slice() : new Uint8Array(256 * 216).fill(1); px.set(set.raw);
   result.tiles.forEach((t, i) => { for (let k = 0; k < 216; k++) px[(TILE_BASE + i) * 216 + k] = !t[k * 4 + 3] ? 1 : t[k * 4] > 127 ? 2 : 0; }); [...glyphs()].forEach((ch, i) => px.set(letterRaw(set, ch.charCodeAt(0), turnNow()), (0xFF - i) * 216)); return px;
 }
 // What has to go into the OSD chip for this design. The letters only if they are not Betaflight's own, or if this page has changed them before
 const CHIP = 'bf-text-maker-chip';
 function chipChars() {
-  const px = monoFont(), old = readStore(CHIP), list = []; if (state.font !== 'betaflight' || old && old !== 'betaflight') for (let c = 1; c < 160; c++) list.push(c); result.tiles.forEach((_, i) => list.push(TILE_BASE + i)); [...glyphs()].forEach((_, i) => list.push(0xFF - i));
+  const px = monoFont(), old = readStore(CHIP), list = []; if (slotOf('mono') !== 'mono-betaflight' || old && old !== 'betaflight') for (let c = 1; c < 160; c++) list.push(c); result.tiles.forEach((_, i) => list.push(TILE_BASE + i)); [...glyphs()].forEach((_, i) => list.push(0xFF - i));
   return [...new Set(list)].map(c => { const b = new Uint8Array(54); for (let i = 0; i < 216; i++) b[i >> 2] |= px[c * 216 + i] << (6 - 2 * (i & 3)); return [c, b]; });
 }
 async function fontFiles() {
@@ -348,14 +356,14 @@ async function fontFiles() {
   if (sys.mono) return [['background.mcm', new TextEncoder().encode(buildMcm(monoFont()))]];
   const files = [];
   for (const [kind, W, H, name] of [['hd', 24, 36, 'BTFL_000.bmp'], ['fhd', 36, 54, 'BTFL_FHD_000.bmp']]) {
-    const set = letters(kind), all = new Uint8Array(256 * W * H * 3).fill(KEY); all.set(set.raw);
+    const set = letters(kind), all = state.font === 'own' && mine[kind] ? mine[kind].slice() : new Uint8Array(256 * W * H * 3).fill(KEY); all.set(set.raw);
     const tiles = kind === 'hd' ? result.tiles : await ask('draw', { s: spec(W, H, { look: result.look, small: result.small }), members: result.members });
-    tiles.forEach((t, i) => { const at = (TILE_BASE + i) * W * H * 3; for (let k = 0; k < W * H; k++) if (t[k * 4 + 3]) { all[at + k * 3] = t[k * 4]; all[at + k * 3 + 1] = t[k * 4 + 1]; all[at + k * 3 + 2] = t[k * 4 + 2]; } }); turned(set, (c, r) => all.set(r, c * W * H * 3));
+    tiles.forEach((t, i) => { const at = (TILE_BASE + i) * W * H * 3; all.fill(KEY, at, at + W * H * 3); for (let k = 0; k < W * H; k++) if (t[k * 4 + 3]) { all[at + k * 3] = t[k * 4]; all[at + k * 3 + 1] = t[k * 4 + 1]; all[at + k * 3 + 2] = t[k * 4 + 2]; } }); turned(set, (c, r) => all.set(r, c * W * H * 3));
     files.push(['resource/OSD/FC/' + name, buildBmpFont(all, W, H)]);
   }
   return files;
 }
-const needsFont = () => full() && (result.tiles.length > 0 || glyphs().length > 0 || sys.mono && state.font !== 'betaflight');
+const needsFont = () => full() && (result.tiles.length > 0 || glyphs().length > 0 || !(sys.mono ? ['mono'] : ['hd', 'fhd']).every(k => slotOf(k).endsWith('-betaflight')));
 const pack = async b => { try { return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); } catch { return null; } };
 
 // ---- saving files. Inside Claude only some kinds of file can be saved, so a firmware file goes into a ZIP there
@@ -461,7 +469,7 @@ const TROUBLE = { busy: 'The port is in use. Close Betaflight Configurator and t
 async function overCable(job, say = sayText) { let port; try { port = await navigator.serial.requestPort(); } catch { return say(''); } root.dataset.cable = '1'; $('write').disabled = true; try { await job(port); } catch (e) { say(TROUBLE[e.message] || 'The cable did not work. Unplug it, plug it in again and retry.', 'err'); } finally { delete root.dataset.cable; $('write').disabled = !!blocked; } }
 $('write').onclick = () => overCable(async port => {
   await settled(); say('Writing…'); const chip = sys.mono && needsFont();
-  if (chip) { await writeFont(port, chipChars(), (part, n) => say(`Writing the picture to ${n}… ${Math.round(part * 100)}%`)); writeStore(CHIP, state.font); }
+  if (chip) { await writeFont(port, chipChars(), (part, n) => say(`Writing the picture to ${n}… ${Math.round(part * 100)}%`)); writeStore(CHIP, slotOf('mono').slice(5)); }
   let name; try { name = await writeDesign(port, $('cmds').value, (part, n) => say(`Writing${n && ' to ' + n}… ${Math.round(part * 100)}%`)); } catch (e) { if (!chip) throw e; return say((TROUBLE[e.message] || TROUBLE.unplugged).replace(/,? ?(so )?nothing was saved/i, m => m.startsWith(',') ? ', so the text was not saved' : ' The text was not saved') + ' The picture is already in the OSD chip.', 'err'); }
   const to = `Written${name && ' to ' + name}. The drone`; say(needsFont() && !chip ? to + ' restarts. The picture also needs the new font: get the firmware file, it is in the ZIP.' : to + ' restarts and shows it.', 'ok');
 });
@@ -483,14 +491,14 @@ let past = [], future = [], now = '';
 function commit() { const s = JSON.stringify(state); if (s === now) return; if (now) past.push(now); if (past.length > 150) past.shift(); now = s; future = []; buttons(); clearTimeout(commit.t); commit.t = setTimeout(() => writeStore(STORE, bundle()), 400); }
 const buttons = () => { $('undo').disabled = !past.length; $('redo').disabled = !future.length; };
 async function jump(from, to) { if (!from.length) return; to.push(now); now = from.pop(); state = JSON.parse(now); sel = null; await adopt(); buttons(); writeStore(STORE, bundle()); }
-async function adopt() { sys = SYSTEMS[state.video]; if (state.pic) await ready(state.pic.id); sync(); paint(); await refresh(); }
+async function adopt() { if (sys !== SYSTEMS[state.video]) { sys = SYSTEMS[state.video]; result = null; } if (state.pic) await ready(state.pic.id); sync(); paint(); await refresh(); }
 const changed = (save = true) => { paint(); refresh(); if (save) { clearTimeout(changed.t); changed.t = setTimeout(commit, 350); } };
 const redo = save => { arrange(); sync(); changed(save); }; // after a change that others have to make room for
 // Keeps what is known and fills in the rest, so that older designs still open
 function mend(s) {
   if (!s || !SYSTEMS[s.video] || !Array.isArray(s.lines) || !s.big) return null; const keep = [state, sys]; start0(s.video, s.reach === 'mine' ? 'mine' : 'all'); const d = state, num = (v, a, b, f) => Number.isFinite(+v) ? clamp(+v, a, b) : f, has = (list, v) => list.some(o => o[0] === v);
   const o = { ...d, ...s, reach: d.reach, turn: num(s.turn, 0, 3, 0) | 0, paint: /^([0-9a-f]{2}){900}$/.test(s.paint) ? s.paint : '', sticks: { on: !!s.sticks?.on, y: num(s.sticks?.y, 0, sys.rows - 5, 0) | 0 }, frame: { ...d.frame, ...s.frame }, big: { ...d.big, ...s.big, text: String(s.big.text ?? '').slice(0, 24) }, pic: s.pic ? { ...newPicture(String(s.pic.id)), ...s.pic, word: tidy(String(s.pic.word || '')).slice(0, 16) } : null };
-  if (!has(RAILS, o.frame.sym)) o.frame.sym = ''; if (!has([...BRICKS, ['00'], ['--']], o.big.sym)) o.big.sym = '8B'; if (!['', 'CRAFT', 'VBAT'].includes(o.big.from)) o.big.from = '';
+  if (!has(LETTERS, o.font) && o.font !== 'own') o.font = 'betaflight'; if (!has(RAILS, o.frame.sym)) o.frame.sym = ''; if (!has([...BRICKS, ['00'], ['--']], o.big.sym)) o.big.sym = '8B'; if (!['', 'CRAFT', 'VBAT'].includes(o.big.from)) o.big.from = '';
   o.lines = s.lines.slice(0, 24).map(l => ({ id: l.id in INFO || l.id === 'NAME' ? l.id : 'T', text: tidy(String(l.text ?? '')).slice(0, LINE_LEN), x: num(l.x, 0, sys.cols - 1, 0) | 0, y: num(l.y, 0, sys.rows - 1, 0) | 0, mid: !!l.mid, moved: !!l.moved })); [state, sys] = keep; return o;
 }
 
@@ -548,6 +556,7 @@ function turnText(to) {
   state.turn = to;
 }
 async function switchTo(what, value) {
+  $('fontNote').textContent = '';
   if (state[what] === value) return; state[what] = value; sys = SYSTEMS[state.video]; const need = sys.mono ? 'USE_OSD_SD' : 'USE_OSD_HD'; if (!make.osd.includes(need)) { make.osd = need; stopWaiting(); writeStore(MAKE, make); showMake(); } state.turn = 0; unmove(); state.lines = state.lines.map(l => isInfo(l) ? infoLine(l.id) : l); if (state.pic && !artOf(state.pic) && what === 'reach') state.pic.invert = !full() && study(images[state.pic.id]).dark;
   sel = null; result = null; if (!live()) await document.fonts?.load(`40px "${state.big.font}"`).catch(() => {}); arrange(); await adopt(); commit();
 }
@@ -593,7 +602,7 @@ document.querySelectorAll('[data-art]').forEach(e => {
 });
 $('real').onclick = () => { $('r-mine').checked = true; switchTo('reach', 'mine'); };
 $('noPic').onclick = () => { state.pic = null; if (sel === 'pic') sel = null; redo(); };
-for (const n of ['dragover', 'dragleave', 'drop']) document.addEventListener(n, e => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); $('drop').classList.toggle('over', n === 'dragover'); const f = n === 'drop' && e.dataTransfer.files[0]; if (f && logoMode()) takeFiles([...e.dataTransfer.files]); else if (f) /json/.test(f.type) || f.name.endsWith('.json') ? openDesign(f) : importPicture(f); });
+for (const n of ['dragover', 'dragleave', 'drop']) document.addEventListener(n, e => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); $('drop').classList.toggle('over', n === 'dragover'); const f = n === 'drop' && e.dataTransfer.files[0]; if (f && logoMode()) takeFiles([...e.dataTransfer.files]); else if (f && /\.mcm$|\.zip$|^btfl_.*\.bmp$/i.test(f.name)) importFont([...e.dataTransfer.files]); else if (f) /json/.test(f.type) || f.name.endsWith('.json') ? openDesign(f) : importPicture(f); });
 document.addEventListener('paste', e => { const f = [...e.clipboardData?.files || []].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); logoMode() ? takeLogo(f) : importPicture(f); } });
 
 // ---- clicking and moving things in the view
@@ -631,12 +640,33 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /^(
 $('fresh').onclick = async () => { start0(state.video, state.reach); sel = null; await adopt(); commit(); };
 const options = list => list.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
 $('b-sym').innerHTML = options([...BRICKS, ['00', 'Themselves'], ['--', 'Small letters']]); $('f-sym').innerHTML = options(RAILS); $('a-sym').innerHTML = options([['art', 'Mixed symbols'], ...BRICKS]); $('p-sym').innerHTML = options([['match', 'All symbols, closest look'], ...BRICKS, ['word', 'A word']]);
-$('s-font').innerHTML = options([['betaflight', 'Betaflight'], ['default', 'Default'], ['bold', 'Bold'], ['large', 'Large'], ['extra_large', 'Large Extra'], ['digital', 'Digital'], ['clarity', 'Clarity'], ['vision', 'Vision'], ['impact', 'Impact'], ['impact_mini', 'Impact Mini']]);
+const LETTERS = [['betaflight', 'Betaflight'], ['default', 'Default'], ['bold', 'Bold'], ['large', 'Large'], ['extra_large', 'Large Extra'], ['digital', 'Digital'], ['clarity', 'Clarity'], ['vision', 'Vision'], ['impact', 'Impact'], ['impact_mini', 'Impact Mini']], OWNFONT = 'bf-text-maker-font';
+const fontChoices = () => { $('s-font').innerHTML = options(LETTERS); if (mine.name) $('s-font').append(option('own', 'Imported: ' + mine.name)); $('s-font').value = state.font; };
+// Imports .mcm (analog), .bmp (HDZero) or a ZIP with them, as OSD Lab, OSD Fonts and Betaflight Configurator make them
+async function importFont(files) {
+  const note = (t, k = 'ok') => { $('fontNote').textContent = t; $('fontNote').dataset.k = k; }, isFont = n => /\.(mcm|bmp)$/i.test(n) && !/(^|\/)(\.|__MACOSX)/.test(n), got = {}; let name = '';
+  try {
+    let list = []; for (const f of files) { const b = new Uint8Array(await f.arrayBuffer()); if (/\.zip$/i.test(f.name)) { list.push(...unzip(b, isFont)); name ||= f.name; } else list.push([f.name, b]); }
+    if (list.some(([n]) => /(^|\/)btfl_[^/]*\.bmp$/i.test(n))) list = list.filter(([n]) => !/\.bmp$/i.test(n) || /(^|\/)btfl_/i.test(n)); // not the fonts for INAV and others
+    for (const [n, b] of list) { if (/\.mcm$/i.test(n)) got.mono = parseMcm(new TextDecoder().decode(b)); else for (const [k, w, h] of [['hd', 24, 36], ['fhd', 36, 54]]) try { const px = parseBmpFont(b, w, h); got[k] ||= px; break; } catch { /* the other size */ } if (Object.keys(got).length) name ||= n; }
+  } catch { /* said below */ }
+  if (!got.mono && !got.hd && !got.fhd) return note('That is not a Betaflight font. Import an .mcm file, BTFL_000.bmp, or the ZIP that OSD Lab makes.', 'err');
+  if (sys.mono && !got.mono) return note('This font is for HDZero. Choose HDZero at the top and import it again, or get the analog .mcm file.', 'err');
+  const wasAll = !full(); useFont({ ...got, name: name.split('/').pop().replace(/\.\w+$/, '').slice(0, 30) }); state.font = 'own'; if (wasAll) { $('r-mine').checked = true; await switchTo('reach', 'mine'); } fontChoices(); changed();
+  note(sys.mono ? 'Imported. Write to drone puts it into the OSD chip, so your normal OSD gets these letters too.' : (wasAll ? 'Other letters only show in goggles that have the font, so this is now for your goggles only. ' : 'Imported. ') + (got.hd && got.fhd || got.mono ? 'The font comes with the firmware file, for the SD card.' : `Only the ${got.hd ? 'small' : 'large'} size was in there. The other one keeps the standard letters.`)); keepFont();
+}
+function useFont(f) { for (const k of ['mono', 'hd', 'fhd', 'name']) { delete mine[k]; if (f[k]) mine[k] = f[k]; } for (const k of ['mono', 'hd', 'fhd']) { delete letterSets[k + '-own']; delete small[k + '-own']; } }
+const FONTSIZE = { mono: 256 * 216, hd: 256 * 24 * 36 * 3, fhd: 256 * 36 * 54 * 3 };
+async function packFont() { if (!mine.name) return null; const o = { name: mine.name }; for (const k in FONTSIZE) if (mine[k]) { const p = await pack(mine[k]); if (!p) return null; let t = ''; for (let i = 0; i < p.length; i += 32768) t += String.fromCharCode(...p.subarray(i, i + 32768)); o[k] = btoa(t); } return o; }
+const keepFont = async () => writeStore(OWNFONT, await packFont());
+function takeKept(o) { if (!o || typeof o.name !== 'string') return; const f = { name: o.name.slice(0, 30) }; try { for (const k in FONTSIZE) if (typeof o[k] === 'string') f[k] = inflate(fromBase64(o[k]), FONTSIZE[k]); } catch { return; } if (f.mono || f.hd || f.fhd) { useFont(f); fontChoices(); } }
+$('fontPick').onclick = () => $('fontFile').click(); $('fontFile').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importFont(f); };
+
 $('copy').onclick = async () => { const s = $('copyState'); await settled(); if ($('copy').disabled) return; try { await navigator.clipboard.writeText($('cmds').value); s.textContent = 'Copied.'; } catch { $('cmds').select(); s.textContent = 'Press Ctrl+C to copy the marked text.'; } };
-$('saveDesign').onclick = async () => { try { await saveFile('my-background-text.json', JSON.stringify(bundle())); } catch (e) { say(whyNot(e), 'err'); } };
+$('saveDesign').onclick = async () => { try { await saveFile('my-background-text.json', JSON.stringify({ ...bundle(), ...state.font === 'own' && { font: await packFont() } })); } catch (e) { say(whyNot(e), 'err'); } };
 $('openBtn').onclick = () => $('openFile').click(); $('openFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openDesign(f); };
 async function openDesign(file) { try { await load(JSON.parse(await file.text())); commit(); } catch { say('That file is not a design saved from this page.', 'err'); } }
-async function load(b) { const s = mend(b?.state); if (!s) throw Error(); if (!b.image?.id?.startsWith?.('art-') && b.image?.url?.startsWith('data:image/')) images[b.image.id] = { url: b.image.url }; if (s.pic && !images[s.pic.id]) s.pic = null; state = s; sel = null; await adopt(); }
+async function load(b) { const s = mend(b?.state); if (!s) throw Error(); if (b.font) { takeKept(b.font); keepFont(); } if (!b.image?.id?.startsWith?.('art-') && b.image?.url?.startsWith('data:image/')) images[b.image.id] = { url: b.image.url }; if (s.pic && !images[s.pic.id]) s.pic = null; state = s; sel = null; await adopt(); }
 
 // ---- drawing by hand, one symbol per cell
 const TOOLS = [['pen', 'Pencil'], ['rub', 'Eraser'], ['line', 'Line'], ['box', 'Box'], ['fill', 'Fill'], ['text', 'Text'], ['pick', 'Pick up']];
@@ -776,9 +806,9 @@ $('l-write').onclick = () => { if (needPicture()) return; overCable(async port =
 // ---- start
 start0(); window.claude?.hot?.snapshot?.(() => bundle());
 const start = async kept => {
-  menu = await load1('options.json'); startMake();
+  menu = await load1('options.json'); startMake(); fontChoices();
   const b = readStore(BOARD); if (typeof b === 'string') $('board').value = b; getBoards().then(showBoard).catch(() => { /* asked again when the file is wanted */ }); sync(); paint();
-  const [f] = await Promise.all([load1('fonts.json'), ...PRESETS.filter(p => !['blocks', 'small'].includes(p.font)).map(p => document.fonts?.load(`40px "${p.font}"`).catch(() => {}))]); fonts = f;
+  const [f] = await Promise.all([load1('fonts.json'), ...PRESETS.filter(p => !['blocks', 'small'].includes(p.font)).map(p => document.fonts?.load(`40px "${p.font}"`).catch(() => {}))]); fonts = f; takeKept(readStore(OWNFONT));
   try { await load(kept?.state ? kept : readStore(STORE)); } catch { start0(); await adopt(); }
   now = JSON.stringify(state); buttons(); root.dataset.ready = '1';
 };

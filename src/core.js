@@ -44,6 +44,15 @@ function inflate(src, size) {
 const CRC32 = Uint32Array.from({ length: 256 }, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ (i >>> 1) : i >>> 1; return i; });
 const crc32 = b => { let c = -1; for (let i = 0; i < b.length; i++) c = CRC32[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0; };
 
+// The files in a ZIP that want(name) says yes to: [name, bytes]
+function unzip(b, want) {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), out = []; let e = b.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw Error('This is not a ZIP file.');
+  for (let i = 0, n = v.getUint16(e + 10, true), p = v.getUint32(e + 16, true); i < n && p + 46 <= b.length; i++) {
+    const how = v.getUint16(p + 10, true), packed = v.getUint32(p + 20, true), size = v.getUint32(p + 24, true), len = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true), name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + len)); p += 46 + len + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    if (!want(name) || size > 8e6 || how && how !== 8) continue; const from = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), data = b.subarray(from, from + packed); out.push([name, how ? inflate(data, size) : data.slice()]);
+  }
+  return out;
+}
 // files: [name, bytes, packedBytes?] where packedBytes is raw deflate
 function zip(files) {
   const enc = new TextEncoder(), parts = [], dir = []; let at = 0;
@@ -438,4 +447,4 @@ function screenCodes(base, cols, rows, lines, turn, glyphs, values, big) {
 }
 const perRow = (codes, cols, rows) => Array.from({ length: rows }, (_, y) => { let n = 0; for (let x = 0; x < cols; x++) if (codes[y * cols + x]) n++; return n; });
 
-if (typeof module !== 'undefined') module.exports = { PIC_COLS, PIC_ROWS, LINES, LINE_LEN, TILE_BASE, TILES, KEY, fromBase64, inflate, crc32, zip, parseBmpFont, buildBmpFont, parseMcm, buildMcm, shareTiles, makeTiles, drawTile, patches, paintPatches, toMono, buildScreen, fitScreen, lettersBox, turnGlyph, SAMPLE, formatLine, charactersIn, STEP, commands, linkLoad, screenCodes, perRow, lookOf, drawWithSymbols, drawWithBlocks, BAR, closeBars, BLOCK, bigText, lineStart, typed, patchBmpFont, patchMcm, designBytes, bake, writeHex };
+if (typeof module !== 'undefined') module.exports = { PIC_COLS, PIC_ROWS, LINES, LINE_LEN, TILE_BASE, TILES, KEY, fromBase64, inflate, crc32, zip, unzip, parseBmpFont, buildBmpFont, parseMcm, buildMcm, shareTiles, makeTiles, drawTile, patches, paintPatches, toMono, buildScreen, fitScreen, lettersBox, turnGlyph, SAMPLE, formatLine, charactersIn, STEP, commands, linkLoad, screenCodes, perRow, lookOf, drawWithSymbols, drawWithBlocks, BAR, closeBars, BLOCK, bigText, lineStart, typed, patchBmpFont, patchMcm, designBytes, bake, writeHex };
