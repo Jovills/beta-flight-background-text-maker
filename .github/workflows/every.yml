@@ -1,0 +1,14 @@
+name: Test every option
+on: { push: { branches: [test-options] } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { v: ['2026.12.2', '2026.6.2', '2025.12.5', '4.5.5'], s: [0, 1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: firmware/get.sh "$RUNNER_TEMP/fw" ${{ matrix.v }} | tail -1
+      - run: PATH="$RUNNER_TEMP/fw/gcc/bin:$PATH" python3 firmware/every.py ${{ matrix.v }} ${{ matrix.s }} 4 "$RUNNER_TEMP/fw/betaflight"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'r-${{ matrix.v }}-${{ matrix.s }}', path: result, retention-days: 1 }
