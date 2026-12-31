@@ -3,8 +3,8 @@
   "versions": [
     {"name": "2026.12.2", "note": "newest", "missing": ["AXISFLYINGH743PRO_BMI270"], "more": [{"target": "ACCTON_GFF4", "board": "ACCTON_GFF4", "maker": "Accton Technology Corporation", "mcu": "STM32F405"}, {"target": "ACROBOC562", "board": "ACROBOC562", "maker": "ARCROBO Pte., Ltd", "mcu": "STM32C562"}, {"target": "CHAMP_H743_V2", "board": "CHAMP_H743_V2", "maker": "Zhuhai Oxbot Technology Co., Ltd", "mcu": "STM32H743"}, {"target": "DEEPSPACEF722", "board": "DEEPSPACEF722", "maker": "Deepspace FPV", "mcu": "STM32F722"}, {"target": "GEPRC_TAKER_F722V2", "board": "GEPRC_TAKER_F722V2", "maker": "GEPRC", "mcu": "STM32F722"}, {"target": "HAKRC530", "board": "HAKRC530", "maker": "HAKRC", "mcu": "STM32C591"}, {"target": "HGLRC_H743_PRO", "board": "HGLRC_H743_PRO", "maker": "HGLRC", "mcu": "STM32H743"}, {"target": "SEQUOIARCF405", "board": "SEQUOIARCF405", "maker": "Sequoia RC", "mcu": "STM32F405"}, {"target": "SEQUOIARCF722", "board": "SEQUOIARCF722", "maker": "Sequoia RC", "mcu": "STM32F722"}, {"target": "SEQUOIARCH7", "board": "SEQUOIARCH7", "maker": "Sequoia RC", "mcu": "STM32H743"}, {"target": "SPEDIXH562", "board": "SPEDIXH562", "maker": "Spedix Co., Ltd", "mcu": "STM32H562"}, {"target": "ZTWH743", "board": "ZTWH743", "maker": "Shenzhen ZTW Model Science & Technology Co., Ltd", "mcu": "STM32H743"}]},
     {"name": "2026.6.2", "missing": [], "more": []},
-    {"name": "2025.12.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []},
-    {"name": "4.5.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []}
+    {"name": "2025.12.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "NUCLEOC562", "NUCLEOH563ZI", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []},
+    {"name": "4.5.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "CHONKERH735", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "NUCLEOC562", "NUCLEOH563ZI", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []}
   ],
   "radio": [
     ["CRSF, ELRS", "USE_SERIALRX_CRSF"],
@@ -15,7 +15,7 @@
     ["Spektrum", "USE_SERIALRX_SPEKTRUM"],
     ["SRXL2", "USE_SERIALRX_SRXL2"],
     ["Jeti EX Bus", "USE_SERIALRX_JETIEXBUS"],
-    ["MAVLink", "USE_SERIALRX_MAVLINK"],
+    ["MAVLink", "USE_SERIALRX_MAVLINK", ["2026.12.2", "2026.6.2", "2025.12.5"]],
     ["SUMD", "USE_SERIALRX_SUMD"],
     ["SUMH", "USE_SERIALRX_SUMH"],
     ["XBUS", "USE_SERIALRX_XBUS"],

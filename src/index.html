@@ -44,7 +44,7 @@ input[type=color]{width:44px;height:40px;padding:3px;flex:none;border:1px solid 
 .seg input,.chip input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
 .seg label:has(:checked){background:var(--accent);color:var(--accent-ink);font-weight:600}
 .seg label:has(:focus-visible){outline:2px solid var(--ink);outline-offset:-3px}
-.stat{font-size:13px;color:var(--mute);min-height:19px}.stat[data-k=ok]{color:var(--accent)}.stat[data-k=err]{color:var(--bad)}
+.stat{font-size:13px;color:var(--mute);min-height:19px;overflow-wrap:anywhere}.stat[data-k=ok]{color:var(--accent)}.stat[data-k=err]{color:var(--bad)}
 code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .app{display:grid;grid-template-columns:372px minmax(0,1fr);height:100vh;height:100dvh}
 .side{display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto}
@@ -82,6 +82,7 @@ code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
   <div id="s-mode"><div class="seg" role="radiogroup" aria-label="What to change"><label><input type="radio" name="mode" value="text" id="mode-text" checked>My own text screen</label><label><input type="radio" name="mode" value="logo" id="mode-logo">The Betaflight logo</label></div></div>
 
   <section class="card" id="s-text">
+    <div class="f"><span>Video</span><div class="seg" role="radiogroup" aria-label="Video"><label><input type="radio" name="video" value="hdz" id="v-hdz">HDZero</label><label><input type="radio" name="video" value="pal" id="v-pal">Analog PAL</label><label><input type="radio" name="video" value="ntsc" id="v-ntsc">Analog NTSC</label></div><p class="hint" data-if="mono">Choose what your camera is set to. Not sure? NTSC fits on both.</p></div>
     <label class="f"><span>Big text</span><input type="text" id="b-text" data-k="big.text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Your name"></label>
     <div class="seg" role="radiogroup" aria-label="What the big text shows"><label><input type="radio" name="from" value="" id="from-text">What I type</label><label><input type="radio" name="from" value="CRAFT" id="from-craft">Aircraft name</label><label><input type="radio" name="from" value="VBAT" id="from-vbat">Battery voltage</label></div>
     <p class="hint" id="bigNote"></p>
@@ -148,9 +149,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
 .export .row button{flex:1;min-height:46px}
 </style>
   <details id="more"><summary>More options</summary><div>
-    <div class="f"><span>Goggles</span><div class="seg" role="radiogroup" aria-label="Goggles"><label><input type="radio" name="video" value="hdz" id="v-hdz">HDZero</label><label><input type="radio" name="video" value="pal" id="v-pal">Analog PAL</label><label><input type="radio" name="video" value="ntsc" id="v-ntsc">Analog NTSC</label></div></div>
     <div class="f" data-if="hdz"><span>Who sees it</span><div class="seg" role="radiogroup" aria-label="Who sees it"><label><input type="radio" name="reach" value="all" id="r-all">Everyone</label><label><input type="radio" name="reach" value="mine" id="r-mine">Only my goggles, full colour</label></div><p class="hint" data-if="mine">Needs a font file on the SD card of your goggles. It comes with the firmware file. Other goggles show scrambled pieces instead of the picture.</p></div>
-    <p class="hint" data-if="mono">The drone draws this into the video, so everyone sees it. Analog can only show white, black and see-through.</p>
     <div class="f"><span>When it shows</span><div class="seg" role="radiogroup" aria-label="When it shows"><label><input type="radio" name="always" value="0" id="a-0">Until the first arm</label><label><input type="radio" name="always" value="1" id="a-1">After landings too</label></div><label class="tick"><input type="checkbox" id="s-osd" data-k="osd">Keep my normal OSD on top</label></div>
     <label class="f" data-if="mono"><span>Letters</span><select id="s-font" data-k="font"></select></label>
     <div class="f" data-if="full"><span>Direction of the small text</span><div class="seg" role="radiogroup" aria-label="Direction of the small text"><label><input type="radio" name="turn" value="0" id="t-0">Upright</label><label><input type="radio" name="turn" value="1" id="t-1">Down</label><label><input type="radio" name="turn" value="2" id="t-2">Upside down</label><label><input type="radio" name="turn" value="3" id="t-3">Up</label></div></div>
@@ -272,8 +271,8 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
       <label class="f"><span>Custom defines</span><input type="text" id="m-defines" placeholder="NAME or NAME=VALUE" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <p class="stat" id="makeWarn" role="alert" data-k="err"></p>
       <button class="primary" id="makeGet">Get firmware file</button>
-      <p class="hint" id="makeHint">A combination that nobody has used before is built by GitHub first. That takes about 3 minutes and a free GitHub account.</p>
-      <div id="order" hidden><h3>GitHub has to build this one</h3><p id="orderText"></p><p><a id="orderLink" class="button" target="_blank" rel="noopener">Order it on GitHub</a></p><p>Everything is filled in there. Press the green <strong>Create</strong> button, then come back here. The file saves itself when it is ready.</p><p class="stat" id="orderState" role="status"></p></div>
+      <p class="hint" id="makeHint">A combination that nobody has used before is built by GitHub first. That takes one or two minutes and a free GitHub account.</p>
+      <div id="order" hidden><h3>GitHub has to build this one</h3><p id="orderText"></p><p><a id="orderLink" class="button" target="_blank" rel="noopener">Order it on GitHub</a></p><p>Everything is filled in there. Press the green <strong>Create</strong> button, then come back here. The file saves itself when it is ready. The request is public. It shows your board and these options, not your design.</p><p class="stat" id="orderState" role="status"></p></div>
     </div>
   </section>
   <section id="how" class="sheet" hidden aria-label="How to put it on the drone">
@@ -283,7 +282,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
       <li><h3>Flash the file</h3><p>Take the props off. In the <strong>Update Firmware</strong> tab, press <strong>Load Firmware [Local]</strong>, pick the file, then press <strong>Flash Firmware</strong>.</p></li>
       <li><h3>Put your settings back</h3><p>Paste the saved text into the CLI tab and press Enter. If it comes from another Betaflight version than <span id="howVersion">2026.6.2</span>, set the drone up by hand instead.</p></li>
       <li data-if="mine"><h3>Load the font</h3><p>Copy the <code>resource</code> folder from the ZIP onto the top level of the goggles' SD card, then restart the goggles.</p></li>
-      <li data-if="mono"><h3>Load the font</h3><p>In Configurator's <strong>OSD</strong> tab, open the Font Manager, press Open Font File, pick <code>background.mcm</code>, then Upload Font. If that fails, plug in the battery too.</p></li>
+      <li data-if="mono"><h3>Load the picture</h3><p>Analog drones keep the picture in their OSD chip. <span data-if="usb">Plug in the battery and the USB cable, close Configurator and press <strong>Write to drone</strong> here. Or, by hand: in</span><span data-if="nousb">In</span> Configurator's <strong>OSD</strong> tab, open the Font Manager, pick <code>background.mcm</code> from the ZIP, then Upload Font.</p></li>
       <li><h3>Plug in the battery</h3><p>Your text shows in the goggles until you arm. Push the pitch or throttle stick up to hide it earlier, unless Moving sticks is on. Warnings always stay on top.</p></li>
     </ol>
     <div class="later">

@@ -55,14 +55,14 @@ async function openMsp(port) {
   const close = async () => { try { await reader.cancel(); } catch { /* gone */ } await reading; try { reader.releaseLock(); writer.releaseLock(); await port.close(); } catch { /* gone */ } };
   return { ask, close };
 }
-// chars: 54 bytes for each character from first on. All other characters keep what is in them
-async function writeFont(port, first, chars, step = () => {}) {
+// chars: [number, 54 bytes] of each character. All other characters keep what is in them
+async function writeFont(port, chars, step = () => {}) {
   const msp = await openMsp(port);
   try {
     if (String.fromCharCode(...await msp.ask(2) || []) !== 'BTFL') throw Error('notbf');
     const info = await msp.ask(4) || []; let at = 8; const word = () => { const n = info[at] || 0, s = String.fromCharCode(...info.slice(at + 1, at + 1 + n)); at += 1 + n; return s; }, target = word(), board = word() || target, maker = word(), name = maker ? maker + '/' + board : board;
     const osd = await msp.ask(84) || [0]; if (!(osd[0] & 16)) throw Error('noanalog');
-    for (let i = 0; i < chars.length; i++) { step(i / chars.length, name); if (!await msp.ask(87, [first + i, ...chars[i]])) throw Error('nochip'); }
+    for (let i = 0; i < chars.length; i++) { step(i / chars.length, name); if (!await msp.ask(87, [chars[i][0], ...chars[i][1]])) throw Error('nochip'); }
     return name;
   } finally { await msp.close(); }
 }

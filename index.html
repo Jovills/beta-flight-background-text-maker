@@ -52,7 +52,7 @@ input[type=color]{width:44px;height:40px;padding:3px;flex:none;border:1px solid 
 .seg input,.chip input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
 .seg label:has(:checked){background:var(--accent);color:var(--accent-ink);font-weight:600}
 .seg label:has(:focus-visible){outline:2px solid var(--ink);outline-offset:-3px}
-.stat{font-size:13px;color:var(--mute);min-height:19px}.stat[data-k=ok]{color:var(--accent)}.stat[data-k=err]{color:var(--bad)}
+.stat{font-size:13px;color:var(--mute);min-height:19px;overflow-wrap:anywhere}.stat[data-k=ok]{color:var(--accent)}.stat[data-k=err]{color:var(--bad)}
 code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .app{display:grid;grid-template-columns:372px minmax(0,1fr);height:100vh;height:100dvh}
 .side{display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto}
@@ -90,6 +90,7 @@ code{font:600 .92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
   <div id="s-mode"><div class="seg" role="radiogroup" aria-label="What to change"><label><input type="radio" name="mode" value="text" id="mode-text" checked>My own text screen</label><label><input type="radio" name="mode" value="logo" id="mode-logo">The Betaflight logo</label></div></div>
 
   <section class="card" id="s-text">
+    <div class="f"><span>Video</span><div class="seg" role="radiogroup" aria-label="Video"><label><input type="radio" name="video" value="hdz" id="v-hdz">HDZero</label><label><input type="radio" name="video" value="pal" id="v-pal">Analog PAL</label><label><input type="radio" name="video" value="ntsc" id="v-ntsc">Analog NTSC</label></div><p class="hint" data-if="mono">Choose what your camera is set to. Not sure? NTSC fits on both.</p></div>
     <label class="f"><span>Big text</span><input type="text" id="b-text" data-k="big.text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Your name"></label>
     <div class="seg" role="radiogroup" aria-label="What the big text shows"><label><input type="radio" name="from" value="" id="from-text">What I type</label><label><input type="radio" name="from" value="CRAFT" id="from-craft">Aircraft name</label><label><input type="radio" name="from" value="VBAT" id="from-vbat">Battery voltage</label></div>
     <p class="hint" id="bigNote"></p>
@@ -156,9 +157,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
 .export .row button{flex:1;min-height:46px}
 </style>
   <details id="more"><summary>More options</summary><div>
-    <div class="f"><span>Goggles</span><div class="seg" role="radiogroup" aria-label="Goggles"><label><input type="radio" name="video" value="hdz" id="v-hdz">HDZero</label><label><input type="radio" name="video" value="pal" id="v-pal">Analog PAL</label><label><input type="radio" name="video" value="ntsc" id="v-ntsc">Analog NTSC</label></div></div>
     <div class="f" data-if="hdz"><span>Who sees it</span><div class="seg" role="radiogroup" aria-label="Who sees it"><label><input type="radio" name="reach" value="all" id="r-all">Everyone</label><label><input type="radio" name="reach" value="mine" id="r-mine">Only my goggles, full colour</label></div><p class="hint" data-if="mine">Needs a font file on the SD card of your goggles. It comes with the firmware file. Other goggles show scrambled pieces instead of the picture.</p></div>
-    <p class="hint" data-if="mono">The drone draws this into the video, so everyone sees it. Analog can only show white, black and see-through.</p>
     <div class="f"><span>When it shows</span><div class="seg" role="radiogroup" aria-label="When it shows"><label><input type="radio" name="always" value="0" id="a-0">Until the first arm</label><label><input type="radio" name="always" value="1" id="a-1">After landings too</label></div><label class="tick"><input type="checkbox" id="s-osd" data-k="osd">Keep my normal OSD on top</label></div>
     <label class="f" data-if="mono"><span>Letters</span><select id="s-font" data-k="font"></select></label>
     <div class="f" data-if="full"><span>Direction of the small text</span><div class="seg" role="radiogroup" aria-label="Direction of the small text"><label><input type="radio" name="turn" value="0" id="t-0">Upright</label><label><input type="radio" name="turn" value="1" id="t-1">Down</label><label><input type="radio" name="turn" value="2" id="t-2">Upside down</label><label><input type="radio" name="turn" value="3" id="t-3">Up</label></div></div>
@@ -280,8 +279,8 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
       <label class="f"><span>Custom defines</span><input type="text" id="m-defines" placeholder="NAME or NAME=VALUE" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <p class="stat" id="makeWarn" role="alert" data-k="err"></p>
       <button class="primary" id="makeGet">Get firmware file</button>
-      <p class="hint" id="makeHint">A combination that nobody has used before is built by GitHub first. That takes about 3 minutes and a free GitHub account.</p>
-      <div id="order" hidden><h3>GitHub has to build this one</h3><p id="orderText"></p><p><a id="orderLink" class="button" target="_blank" rel="noopener">Order it on GitHub</a></p><p>Everything is filled in there. Press the green <strong>Create</strong> button, then come back here. The file saves itself when it is ready.</p><p class="stat" id="orderState" role="status"></p></div>
+      <p class="hint" id="makeHint">A combination that nobody has used before is built by GitHub first. That takes one or two minutes and a free GitHub account.</p>
+      <div id="order" hidden><h3>GitHub has to build this one</h3><p id="orderText"></p><p><a id="orderLink" class="button" target="_blank" rel="noopener">Order it on GitHub</a></p><p>Everything is filled in there. Press the green <strong>Create</strong> button, then come back here. The file saves itself when it is ready. The request is public. It shows your board and these options, not your design.</p><p class="stat" id="orderState" role="status"></p></div>
     </div>
   </section>
   <section id="how" class="sheet" hidden aria-label="How to put it on the drone">
@@ -291,7 +290,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
       <li><h3>Flash the file</h3><p>Take the props off. In the <strong>Update Firmware</strong> tab, press <strong>Load Firmware [Local]</strong>, pick the file, then press <strong>Flash Firmware</strong>.</p></li>
       <li><h3>Put your settings back</h3><p>Paste the saved text into the CLI tab and press Enter. If it comes from another Betaflight version than <span id="howVersion">2026.6.2</span>, set the drone up by hand instead.</p></li>
       <li data-if="mine"><h3>Load the font</h3><p>Copy the <code>resource</code> folder from the ZIP onto the top level of the goggles' SD card, then restart the goggles.</p></li>
-      <li data-if="mono"><h3>Load the font</h3><p>In Configurator's <strong>OSD</strong> tab, open the Font Manager, press Open Font File, pick <code>background.mcm</code>, then Upload Font. If that fails, plug in the battery too.</p></li>
+      <li data-if="mono"><h3>Load the picture</h3><p>Analog drones keep the picture in their OSD chip. <span data-if="usb">Plug in the battery and the USB cable, close Configurator and press <strong>Write to drone</strong> here. Or, by hand: in</span><span data-if="nousb">In</span> Configurator's <strong>OSD</strong> tab, open the Font Manager, pick <code>background.mcm</code> from the ZIP, then Upload Font.</p></li>
       <li><h3>Plug in the battery</h3><p>Your text shows in the goggles until you arm. Push the pitch or throttle stick up to hide it earlier, unless Moving sticks is on. Warnings always stay on top.</p></li>
     </ol>
     <div class="later">
@@ -310,8 +309,8 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
   "versions": [
     {"name": "2026.12.2", "note": "newest", "missing": ["AXISFLYINGH743PRO_BMI270"], "more": [{"target": "ACCTON_GFF4", "board": "ACCTON_GFF4", "maker": "Accton Technology Corporation", "mcu": "STM32F405"}, {"target": "ACROBOC562", "board": "ACROBOC562", "maker": "ARCROBO Pte., Ltd", "mcu": "STM32C562"}, {"target": "CHAMP_H743_V2", "board": "CHAMP_H743_V2", "maker": "Zhuhai Oxbot Technology Co., Ltd", "mcu": "STM32H743"}, {"target": "DEEPSPACEF722", "board": "DEEPSPACEF722", "maker": "Deepspace FPV", "mcu": "STM32F722"}, {"target": "GEPRC_TAKER_F722V2", "board": "GEPRC_TAKER_F722V2", "maker": "GEPRC", "mcu": "STM32F722"}, {"target": "HAKRC530", "board": "HAKRC530", "maker": "HAKRC", "mcu": "STM32C591"}, {"target": "HGLRC_H743_PRO", "board": "HGLRC_H743_PRO", "maker": "HGLRC", "mcu": "STM32H743"}, {"target": "SEQUOIARCF405", "board": "SEQUOIARCF405", "maker": "Sequoia RC", "mcu": "STM32F405"}, {"target": "SEQUOIARCF722", "board": "SEQUOIARCF722", "maker": "Sequoia RC", "mcu": "STM32F722"}, {"target": "SEQUOIARCH7", "board": "SEQUOIARCH7", "maker": "Sequoia RC", "mcu": "STM32H743"}, {"target": "SPEDIXH562", "board": "SPEDIXH562", "maker": "Spedix Co., Ltd", "mcu": "STM32H562"}, {"target": "ZTWH743", "board": "ZTWH743", "maker": "Shenzhen ZTW Model Science & Technology Co., Ltd", "mcu": "STM32H743"}]},
     {"name": "2026.6.2", "missing": [], "more": []},
-    {"name": "2025.12.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []},
-    {"name": "4.5.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []}
+    {"name": "2025.12.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "NUCLEOC562", "NUCLEOH563ZI", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []},
+    {"name": "4.5.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "CHONKERH735", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "NUCLEOC562", "NUCLEOH563ZI", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []}
   ],
   "radio": [
     ["CRSF, ELRS", "USE_SERIALRX_CRSF"],
@@ -322,7 +321,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
     ["Spektrum", "USE_SERIALRX_SPEKTRUM"],
     ["SRXL2", "USE_SERIALRX_SRXL2"],
     ["Jeti EX Bus", "USE_SERIALRX_JETIEXBUS"],
-    ["MAVLink", "USE_SERIALRX_MAVLINK"],
+    ["MAVLink", "USE_SERIALRX_MAVLINK", ["2026.12.2", "2026.6.2", "2025.12.5"]],
     ["SUMD", "USE_SERIALRX_SUMD"],
     ["SUMH", "USE_SERIALRX_SUMH"],
     ["XBUS", "USE_SERIALRX_XBUS"],
@@ -1021,14 +1020,14 @@ async function openMsp(port) {
   const close = async () => { try { await reader.cancel(); } catch { /* gone */ } await reading; try { reader.releaseLock(); writer.releaseLock(); await port.close(); } catch { /* gone */ } };
   return { ask, close };
 }
-// chars: 54 bytes for each character from first on. All other characters keep what is in them
-async function writeFont(port, first, chars, step = () => {}) {
+// chars: [number, 54 bytes] of each character. All other characters keep what is in them
+async function writeFont(port, chars, step = () => {}) {
   const msp = await openMsp(port);
   try {
     if (String.fromCharCode(...await msp.ask(2) || []) !== 'BTFL') throw Error('notbf');
     const info = await msp.ask(4) || []; let at = 8; const word = () => { const n = info[at] || 0, s = String.fromCharCode(...info.slice(at + 1, at + 1 + n)); at += 1 + n; return s; }, target = word(), board = word() || target, maker = word(), name = maker ? maker + '/' + board : board;
     const osd = await msp.ask(84) || [0]; if (!(osd[0] & 16)) throw Error('noanalog');
-    for (let i = 0; i < chars.length; i++) { step(i / chars.length, name); if (!await msp.ask(87, [first + i, ...chars[i]])) throw Error('nochip'); }
+    for (let i = 0; i < chars.length; i++) { step(i / chars.length, name); if (!await msp.ask(87, [chars[i][0], ...chars[i][1]])) throw Error('nochip'); }
     return name;
   } finally { await msp.close(); }
 }
@@ -1369,13 +1368,20 @@ function design() {
 }
 
 // ---- font files
+// The whole analog font: letters, the pieces of the picture and turned letters. One number a pixel: 0 black, 1 see-through, 2 white
+function monoFont() {
+  const set = letters('mono'), px = new Uint8Array(256 * 216).fill(1); px.set(set.raw);
+  result.tiles.forEach((t, i) => { for (let k = 0; k < 216; k++) px[(TILE_BASE + i) * 216 + k] = !t[k * 4 + 3] ? 1 : t[k * 4] > 127 ? 2 : 0; }); [...glyphs()].forEach((ch, i) => px.set(letterRaw(set, ch.charCodeAt(0), turnNow()), (0xFF - i) * 216)); return px;
+}
+// What has to go into the OSD chip for this design. The letters only if they are not Betaflight's own, or if this page has changed them before
+const CHIP = 'bf-text-maker-chip';
+function chipChars() {
+  const px = monoFont(), old = readStore(CHIP), list = []; if (state.font !== 'betaflight' || old && old !== 'betaflight') for (let c = 1; c < 160; c++) list.push(c); result.tiles.forEach((_, i) => list.push(TILE_BASE + i)); [...glyphs()].forEach((_, i) => list.push(0xFF - i));
+  return [...new Set(list)].map(c => { const b = new Uint8Array(54); for (let i = 0; i < 216; i++) b[i >> 2] |= px[c * 216 + i] << (6 - 2 * (i & 3)); return [c, b]; });
+}
 async function fontFiles() {
   const g = glyphs(), turned = (set, put) => [...g].forEach((ch, i) => put(0xFF - i, letterRaw(set, ch.charCodeAt(0), turnNow())));
-  if (sys.mono) {
-    const set = letters('mono'), px = new Uint8Array(256 * 216).fill(1); px.set(set.raw);
-    result.tiles.forEach((t, i) => { for (let k = 0; k < 216; k++) px[(TILE_BASE + i) * 216 + k] = !t[k * 4 + 3] ? 1 : t[k * 4] > 127 ? 2 : 0; }); turned(set, (c, r) => px.set(r, c * 216));
-    return [['background.mcm', new TextEncoder().encode(buildMcm(px))]];
-  }
+  if (sys.mono) return [['background.mcm', new TextEncoder().encode(buildMcm(monoFont()))]];
   const files = [];
   for (const [kind, W, H, name] of [['hd', 24, 36, 'BTFL_000.bmp'], ['fhd', 36, 54, 'BTFL_FHD_000.bmp']]) {
     const set = letters(kind), all = new Uint8Array(256 * W * H * 3).fill(KEY); all.set(set.raw);
@@ -1429,7 +1435,7 @@ async function lookUp(o) {
   const r = await fetch(`${RAW}builds/${o.id}.json?${Date.now()}`, { cache: 'no-store' }); if (r.status === 404) return null; if (!r.ok) throw Error('offline'); const b = await r.json();
   if (b.target !== o.board || b.version !== o.version || String(b.options) !== String(o.options) || String(b.defines) !== String(o.defines)) throw Error('damaged'); return b;
 }
-const requestLink = o => `https://github.com/${REPO}/issues/new?` + new URLSearchParams({ title: `Build firmware: ${o.board}, Betaflight ${o.version}`, body: `Press the green button below. GitHub then builds this firmware and closes the request by itself, usually within 3 minutes.\n\n\`\`\`json\n${JSON.stringify({ version: o.version, board: o.board, options: o.options, defines: o.defines })}\n\`\`\`\n` });
+const requestLink = o => `https://github.com/${REPO}/issues/new?` + new URLSearchParams({ title: `Build firmware: ${o.board}, Betaflight ${o.version}`, body: `Press the green button below. GitHub then builds this firmware and closes the request by itself, usually within 2 minutes.\n\n\`\`\`json\n${JSON.stringify({ version: o.version, board: o.board, options: o.options, defines: o.defines })}\n\`\`\`\n` });
 let watched = null; // the build that the page is looking out for
 const stopWaiting = () => { if (watched) { clearTimeout(watched.t); watched = null; } $('order').hidden = true; };
 function waitFor(o) {
@@ -1490,7 +1496,10 @@ let usb = 'serial' in navigator; try { if (document.featurePolicy?.allowsFeature
 const TROUBLE = { busy: 'The port is in use. Close Betaflight Configurator and try again.', silent: 'The drone did not answer. Close Betaflight Configurator, check the cable and try again.', unplugged: 'The connection was lost. Nothing was saved.', notbf: 'This is not a drone with Betaflight.', noanalog: 'This drone is not set up for analog video, so it has no font to write to. For HDZero, choose HDZero at the top: that font is on the goggles.', nochip: 'The OSD chip did not take it. Plug in the battery too, then try again.', refused: 'The drone refused a line, so nothing was saved. Try again.', sticks: 'This drone has an older version of the firmware, without moving sticks. Nothing was saved. Get the firmware file and flash it once, or switch off Moving sticks.', firmware: 'This drone does not have the text maker firmware yet. Get the firmware file and flash it once. After that you can write new text from here.' };
 async function overCable(job, say = sayText) { let port; try { port = await navigator.serial.requestPort(); } catch { return say(''); } root.dataset.cable = '1'; $('write').disabled = true; try { await job(port); } catch (e) { say(TROUBLE[e.message] || 'The cable did not work. Unplug it, plug it in again and retry.', 'err'); } finally { delete root.dataset.cable; $('write').disabled = !!blocked; } }
 $('write').onclick = () => overCable(async port => {
-  await settled(); say('Writing…'); const name = await writeDesign(port, $('cmds').value, (part, n) => say(`Writing${n && ' to ' + n}… ${Math.round(part * 100)}%`)), to = `Written${name && ' to ' + name}. The drone`; say(needsFont() ? to + ' restarts. The picture also needs the new font: get the firmware file, it is in the ZIP.' : to + ' restarts and shows it.', 'ok');
+  await settled(); say('Writing…'); const chip = sys.mono && needsFont();
+  if (chip) { await writeFont(port, chipChars(), (part, n) => say(`Writing the picture to ${n}… ${Math.round(part * 100)}%`)); writeStore(CHIP, state.font); }
+  let name; try { name = await writeDesign(port, $('cmds').value, (part, n) => say(`Writing${n && ' to ' + n}… ${Math.round(part * 100)}%`)); } catch (e) { if (!chip) throw e; return say((TROUBLE[e.message] || TROUBLE.unplugged).replace(/,? ?(so )?nothing was saved/i, m => m.startsWith(',') ? ', so the text was not saved' : ' The text was not saved') + ' The picture is already in the OSD chip.', 'err'); }
+  const to = `Written${name && ' to ' + name}. The drone`; say(needsFont() && !chip ? to + ' restarts. The picture also needs the new font: get the firmware file, it is in the ZIP.' : to + ' restarts and shows it.', 'ok');
 });
 // The exact name from Betaflight, with its maker, so that it is clear what the file is for
 async function showBoard() { const t = $('board').value, b = t.trim() && await findBoard(t).catch(() => null), p = $('boardInfo'); if ($('board').value !== t) return; p.hidden = !b; if (b) p.textContent = `${b.target}${b.maker && ' by ' + b.maker}, ${b.mcu}${b.board !== b.target ? `. The drone calls itself ${b.board}` : ''}`; }
@@ -1575,7 +1584,7 @@ function turnText(to) {
   state.turn = to;
 }
 async function switchTo(what, value) {
-  if (state[what] === value) return; state[what] = value; sys = SYSTEMS[state.video]; state.turn = 0; unmove(); state.lines = state.lines.map(l => isInfo(l) ? infoLine(l.id) : l); if (state.pic && !artOf(state.pic) && what === 'reach') state.pic.invert = !full() && study(images[state.pic.id]).dark;
+  if (state[what] === value) return; state[what] = value; sys = SYSTEMS[state.video]; const need = sys.mono ? 'USE_OSD_SD' : 'USE_OSD_HD'; if (!make.osd.includes(need)) { make.osd = need; stopWaiting(); writeStore(MAKE, make); showMake(); } state.turn = 0; unmove(); state.lines = state.lines.map(l => isInfo(l) ? infoLine(l.id) : l); if (state.pic && !artOf(state.pic) && what === 'reach') state.pic.invert = !full() && study(images[state.pic.id]).dark;
   sel = null; result = null; if (!live()) await document.fonts?.load(`40px "${state.big.font}"`).catch(() => {}); arrange(); await adopt(); commit();
 }
 $('looks').innerHTML = PRESETS.map(p => `<button id="look-${p.id}"><canvas width="320" height="180"></canvas>${p.name}</button>`).join('');
@@ -1798,7 +1807,7 @@ $('l-get').onclick = async () => {
     }
   } catch (e) { lsay(whyNot(e), 'err'); } finally { b.disabled = false; }
 };
-$('l-write').onclick = () => { if (needPicture()) return; overCable(async port => { $('l-write').disabled = true; try { const name = await writeFont(port, LOGO, logoChars('mono'), (part, n) => lsay(`Writing the logo to ${n}… ${Math.round(part * 100)}%`)); lsay(`Your logo is on ${name}. Unplug the drone and plug it in again to see it.`, 'ok'); } finally { $('l-write').disabled = false; } }, lsay); };
+$('l-write').onclick = () => { if (needPicture()) return; overCable(async port => { $('l-write').disabled = true; try { const name = await writeFont(port, logoChars('mono').map((c, i) => [LOGO + i, c]), (part, n) => lsay(`Writing the logo to ${n}… ${Math.round(part * 100)}%`)); lsay(`Your logo is on ${name}. Unplug the drone and plug it in again to see it.`, 'ok'); } finally { $('l-write').disabled = false; } }, lsay); };
 
 // ---- start
 start0(); window.claude?.hot?.snapshot?.(() => bundle());

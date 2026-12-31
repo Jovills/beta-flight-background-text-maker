@@ -332,13 +332,20 @@ function design() {
 }
 
 // ---- font files
+// The whole analog font: letters, the pieces of the picture and turned letters. One number a pixel: 0 black, 1 see-through, 2 white
+function monoFont() {
+  const set = letters('mono'), px = new Uint8Array(256 * 216).fill(1); px.set(set.raw);
+  result.tiles.forEach((t, i) => { for (let k = 0; k < 216; k++) px[(TILE_BASE + i) * 216 + k] = !t[k * 4 + 3] ? 1 : t[k * 4] > 127 ? 2 : 0; }); [...glyphs()].forEach((ch, i) => px.set(letterRaw(set, ch.charCodeAt(0), turnNow()), (0xFF - i) * 216)); return px;
+}
+// What has to go into the OSD chip for this design. The letters only if they are not Betaflight's own, or if this page has changed them before
+const CHIP = 'bf-text-maker-chip';
+function chipChars() {
+  const px = monoFont(), old = readStore(CHIP), list = []; if (state.font !== 'betaflight' || old && old !== 'betaflight') for (let c = 1; c < 160; c++) list.push(c); result.tiles.forEach((_, i) => list.push(TILE_BASE + i)); [...glyphs()].forEach((_, i) => list.push(0xFF - i));
+  return [...new Set(list)].map(c => { const b = new Uint8Array(54); for (let i = 0; i < 216; i++) b[i >> 2] |= px[c * 216 + i] << (6 - 2 * (i & 3)); return [c, b]; });
+}
 async function fontFiles() {
   const g = glyphs(), turned = (set, put) => [...g].forEach((ch, i) => put(0xFF - i, letterRaw(set, ch.charCodeAt(0), turnNow())));
-  if (sys.mono) {
-    const set = letters('mono'), px = new Uint8Array(256 * 216).fill(1); px.set(set.raw);
-    result.tiles.forEach((t, i) => { for (let k = 0; k < 216; k++) px[(TILE_BASE + i) * 216 + k] = !t[k * 4 + 3] ? 1 : t[k * 4] > 127 ? 2 : 0; }); turned(set, (c, r) => px.set(r, c * 216));
-    return [['background.mcm', new TextEncoder().encode(buildMcm(px))]];
-  }
+  if (sys.mono) return [['background.mcm', new TextEncoder().encode(buildMcm(monoFont()))]];
   const files = [];
   for (const [kind, W, H, name] of [['hd', 24, 36, 'BTFL_000.bmp'], ['fhd', 36, 54, 'BTFL_FHD_000.bmp']]) {
     const set = letters(kind), all = new Uint8Array(256 * W * H * 3).fill(KEY); all.set(set.raw);
@@ -392,7 +399,7 @@ async function lookUp(o) {
   const r = await fetch(`${RAW}builds/${o.id}.json?${Date.now()}`, { cache: 'no-store' }); if (r.status === 404) return null; if (!r.ok) throw Error('offline'); const b = await r.json();
   if (b.target !== o.board || b.version !== o.version || String(b.options) !== String(o.options) || String(b.defines) !== String(o.defines)) throw Error('damaged'); return b;
 }
-const requestLink = o => `https://github.com/${REPO}/issues/new?` + new URLSearchParams({ title: `Build firmware: ${o.board}, Betaflight ${o.version}`, body: `Press the green button below. GitHub then builds this firmware and closes the request by itself, usually within 3 minutes.\n\n\`\`\`json\n${JSON.stringify({ version: o.version, board: o.board, options: o.options, defines: o.defines })}\n\`\`\`\n` });
+const requestLink = o => `https://github.com/${REPO}/issues/new?` + new URLSearchParams({ title: `Build firmware: ${o.board}, Betaflight ${o.version}`, body: `Press the green button below. GitHub then builds this firmware and closes the request by itself, usually within 2 minutes.\n\n\`\`\`json\n${JSON.stringify({ version: o.version, board: o.board, options: o.options, defines: o.defines })}\n\`\`\`\n` });
 let watched = null; // the build that the page is looking out for
 const stopWaiting = () => { if (watched) { clearTimeout(watched.t); watched = null; } $('order').hidden = true; };
 function waitFor(o) {
@@ -453,7 +460,10 @@ let usb = 'serial' in navigator; try { if (document.featurePolicy?.allowsFeature
 const TROUBLE = { busy: 'The port is in use. Close Betaflight Configurator and try again.', silent: 'The drone did not answer. Close Betaflight Configurator, check the cable and try again.', unplugged: 'The connection was lost. Nothing was saved.', notbf: 'This is not a drone with Betaflight.', noanalog: 'This drone is not set up for analog video, so it has no font to write to. For HDZero, choose HDZero at the top: that font is on the goggles.', nochip: 'The OSD chip did not take it. Plug in the battery too, then try again.', refused: 'The drone refused a line, so nothing was saved. Try again.', sticks: 'This drone has an older version of the firmware, without moving sticks. Nothing was saved. Get the firmware file and flash it once, or switch off Moving sticks.', firmware: 'This drone does not have the text maker firmware yet. Get the firmware file and flash it once. After that you can write new text from here.' };
 async function overCable(job, say = sayText) { let port; try { port = await navigator.serial.requestPort(); } catch { return say(''); } root.dataset.cable = '1'; $('write').disabled = true; try { await job(port); } catch (e) { say(TROUBLE[e.message] || 'The cable did not work. Unplug it, plug it in again and retry.', 'err'); } finally { delete root.dataset.cable; $('write').disabled = !!blocked; } }
 $('write').onclick = () => overCable(async port => {
-  await settled(); say('Writing…'); const name = await writeDesign(port, $('cmds').value, (part, n) => say(`Writing${n && ' to ' + n}… ${Math.round(part * 100)}%`)), to = `Written${name && ' to ' + name}. The drone`; say(needsFont() ? to + ' restarts. The picture also needs the new font: get the firmware file, it is in the ZIP.' : to + ' restarts and shows it.', 'ok');
+  await settled(); say('Writing…'); const chip = sys.mono && needsFont();
+  if (chip) { await writeFont(port, chipChars(), (part, n) => say(`Writing the picture to ${n}… ${Math.round(part * 100)}%`)); writeStore(CHIP, state.font); }
+  let name; try { name = await writeDesign(port, $('cmds').value, (part, n) => say(`Writing${n && ' to ' + n}… ${Math.round(part * 100)}%`)); } catch (e) { if (!chip) throw e; return say((TROUBLE[e.message] || TROUBLE.unplugged).replace(/,? ?(so )?nothing was saved/i, m => m.startsWith(',') ? ', so the text was not saved' : ' The text was not saved') + ' The picture is already in the OSD chip.', 'err'); }
+  const to = `Written${name && ' to ' + name}. The drone`; say(needsFont() && !chip ? to + ' restarts. The picture also needs the new font: get the firmware file, it is in the ZIP.' : to + ' restarts and shows it.', 'ok');
 });
 // The exact name from Betaflight, with its maker, so that it is clear what the file is for
 async function showBoard() { const t = $('board').value, b = t.trim() && await findBoard(t).catch(() => null), p = $('boardInfo'); if ($('board').value !== t) return; p.hidden = !b; if (b) p.textContent = `${b.target}${b.maker && ' by ' + b.maker}, ${b.mcu}${b.board !== b.target ? `. The drone calls itself ${b.board}` : ''}`; }
@@ -538,7 +548,7 @@ function turnText(to) {
   state.turn = to;
 }
 async function switchTo(what, value) {
-  if (state[what] === value) return; state[what] = value; sys = SYSTEMS[state.video]; state.turn = 0; unmove(); state.lines = state.lines.map(l => isInfo(l) ? infoLine(l.id) : l); if (state.pic && !artOf(state.pic) && what === 'reach') state.pic.invert = !full() && study(images[state.pic.id]).dark;
+  if (state[what] === value) return; state[what] = value; sys = SYSTEMS[state.video]; const need = sys.mono ? 'USE_OSD_SD' : 'USE_OSD_HD'; if (!make.osd.includes(need)) { make.osd = need; stopWaiting(); writeStore(MAKE, make); showMake(); } state.turn = 0; unmove(); state.lines = state.lines.map(l => isInfo(l) ? infoLine(l.id) : l); if (state.pic && !artOf(state.pic) && what === 'reach') state.pic.invert = !full() && study(images[state.pic.id]).dark;
   sel = null; result = null; if (!live()) await document.fonts?.load(`40px "${state.big.font}"`).catch(() => {}); arrange(); await adopt(); commit();
 }
 $('looks').innerHTML = PRESETS.map(p => `<button id="look-${p.id}"><canvas width="320" height="180"></canvas>${p.name}</button>`).join('');
@@ -761,7 +771,7 @@ $('l-get').onclick = async () => {
     }
   } catch (e) { lsay(whyNot(e), 'err'); } finally { b.disabled = false; }
 };
-$('l-write').onclick = () => { if (needPicture()) return; overCable(async port => { $('l-write').disabled = true; try { const name = await writeFont(port, LOGO, logoChars('mono'), (part, n) => lsay(`Writing the logo to ${n}… ${Math.round(part * 100)}%`)); lsay(`Your logo is on ${name}. Unplug the drone and plug it in again to see it.`, 'ok'); } finally { $('l-write').disabled = false; } }, lsay); };
+$('l-write').onclick = () => { if (needPicture()) return; overCable(async port => { $('l-write').disabled = true; try { const name = await writeFont(port, logoChars('mono').map((c, i) => [LOGO + i, c]), (part, n) => lsay(`Writing the logo to ${n}… ${Math.round(part * 100)}%`)); lsay(`Your logo is on ${name}. Unplug the drone and plug it in again to see it.`, 'ok'); } finally { $('l-write').disabled = false; } }, lsay); };
 
 // ---- start
 start0(); window.claude?.hot?.snapshot?.(() => bundle());
