@@ -13,3 +13,6 @@ for b,o in jobs[shard::shards]:
     r=json.loads((out/(order['id']+'.json')).read_text()); l=f"{'BAD' if 'error' in r else 'good'} {v} {b} {' '.join(x for x in o if x not in S)} {r.get('error') or r['size']}"; print(l,flush=True); lines.append(l)
     if 'error' in r: print(log.getvalue()[-1500:],flush=True)
 pathlib.Path('result').mkdir(); pathlib.Path(f'result/{v}-{shard}.txt').write_text('\n'.join(lines)+'\n')
+bad=[l for l in lines if l.startswith('BAD')]
+for l in bad[:9]: print('::error::'+l)
+print(f'::notice::{len(lines)-len(bad)} of {len(lines)} good for {v}')
