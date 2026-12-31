@@ -7,7 +7,7 @@ import json, pathlib, re, shutil, subprocess, sys, zlib
 
 SLOT = b'PREARM-DESIGN-1\0'
 # Their files carry a checksum or are not .hex files, so a design cannot be put into them afterwards
-SKIP = {'SITL', 'STM32H750', 'STM32H730', 'STM32N657', 'RP2350A', 'RP2350B'}
+SKIP = {'SITL', 'STM32H750', 'STM32H730', 'STM32N657', 'RP2350A', 'RP2350B', 'UM3241F'}
 NODE = "const c=require(process.argv[1]),fs=require('fs'),m=JSON.parse(process.argv[2]);process.stdout.write(c.writeHex(c.inflate(new Uint8Array(fs.readFileSync(process.argv[3])),m.size),m.parts,m.start))"
 CORE = pathlib.Path(__file__).resolve().parent.parent / 'src' / 'core.js'
 
@@ -37,6 +37,16 @@ def parse(text):
         else: assert kind == 1
     return parts, bytes(data), start
 
+def pack(bf, b, out, name):
+    """The .hex that was just built, as <name>.bin and <name>.json for the page"""
+    f, = (bf / 'obj').glob('*.hex'); raw = f.read_bytes().decode()
+    parts, data, start = parse(raw); assert data.count(SLOT) == 1, 'no place for a design'
+    c = zlib.compressobj(9, zlib.DEFLATED, -15); packed = c.compress(data) + c.flush(); (out / (name + '.bin')).write_bytes(packed)
+    b |= dict(start=start, parts=parts, size=len(data), crc=zlib.crc32(data))
+    back = subprocess.run(['node', '-e', NODE, str(CORE), json.dumps(b), str(out / (name + '.bin'))], capture_output=True, check=True).stdout.decode()
+    assert back == raw, 'the page would write another file'
+    (out / (name + '.json')).write_text(json.dumps(b)); return len(data)
+
 def build(bf, out, shard, shards):
     out.mkdir(parents=True, exist_ok=True); failed = []
     for b in list(boards(bf))[shard::shards]:
@@ -47,13 +57,7 @@ def build(bf, out, shard, shards):
             if r.returncode == 0: break
         try:
             assert r.returncode == 0, (r.stdout + r.stderr)[-400:]
-            f, = (bf / 'obj').glob('*.hex'); raw = f.read_bytes().decode()
-            parts, data, start = parse(raw); assert data.count(SLOT) == 1, 'no place for a design'
-            c = zlib.compressobj(9, zlib.DEFLATED, -15); packed = c.compress(data) + c.flush(); (out / (t + '.bin')).write_bytes(packed)
-            b |= dict(start=start, parts=parts, size=len(data), crc=zlib.crc32(data), leds='LED' in options)
-            back = subprocess.run(['node', '-e', NODE, str(CORE), json.dumps(b), str(out / (t + '.bin'))], capture_output=True, check=True).stdout.decode()
-            assert back == raw, 'the page would write another file'
-            (out / (t + '.json')).write_text(json.dumps(b)); print('ok  ', t, len(data), options, flush=True)
+            b['leds'] = 'LED' in options; print('ok  ', t, pack(bf, b, out, t), options, flush=True)
         except Exception as e:
             (out / (t + '.bin')).unlink(missing_ok=True); failed.append(t); print('FAIL', t, str(e)[-400:], flush=True)
     print(len(failed), 'failed:', *failed)
@@ -64,6 +68,7 @@ def index(out):
     for f in out.glob('*.json'):
         if f.name != 'index.json': f.unlink()
 
-a = sys.argv
-if a[1] == 'build': build(pathlib.Path(a[2]).resolve(), pathlib.Path(a[3]).resolve(), int(a[4]), int(a[5]))
-else: index(pathlib.Path(a[2]))
+if __name__ == '__main__':
+    a = sys.argv
+    if a[1] == 'build': build(pathlib.Path(a[2]).resolve(), pathlib.Path(a[3]).resolve(), int(a[4]), int(a[5]))
+    else: index(pathlib.Path(a[2]))

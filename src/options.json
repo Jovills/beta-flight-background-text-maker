@@ -1,0 +1,77 @@
+{
+  "build": 1,
+  "versions": [
+    {"name": "2026.12.2", "note": "newest", "missing": ["AXISFLYINGH743PRO_BMI270"], "more": [{"target": "ACCTON_GFF4", "board": "ACCTON_GFF4", "maker": "Accton Technology Corporation", "mcu": "STM32F405"}, {"target": "ACROBOC562", "board": "ACROBOC562", "maker": "ARCROBO Pte., Ltd", "mcu": "STM32C562"}, {"target": "CHAMP_H743_V2", "board": "CHAMP_H743_V2", "maker": "Zhuhai Oxbot Technology Co., Ltd", "mcu": "STM32H743"}, {"target": "DEEPSPACEF722", "board": "DEEPSPACEF722", "maker": "Deepspace FPV", "mcu": "STM32F722"}, {"target": "GEPRC_TAKER_F722V2", "board": "GEPRC_TAKER_F722V2", "maker": "GEPRC", "mcu": "STM32F722"}, {"target": "HAKRC530", "board": "HAKRC530", "maker": "HAKRC", "mcu": "STM32C591"}, {"target": "HGLRC_H743_PRO", "board": "HGLRC_H743_PRO", "maker": "HGLRC", "mcu": "STM32H743"}, {"target": "SEQUOIARCF405", "board": "SEQUOIARCF405", "maker": "Sequoia RC", "mcu": "STM32F405"}, {"target": "SEQUOIARCF722", "board": "SEQUOIARCF722", "maker": "Sequoia RC", "mcu": "STM32F722"}, {"target": "SEQUOIARCH7", "board": "SEQUOIARCH7", "maker": "Sequoia RC", "mcu": "STM32H743"}, {"target": "SPEDIXH562", "board": "SPEDIXH562", "maker": "Spedix Co., Ltd", "mcu": "STM32H562"}, {"target": "ZTWH743", "board": "ZTWH743", "maker": "Shenzhen ZTW Model Science & Technology Co., Ltd", "mcu": "STM32H743"}]},
+    {"name": "2026.6.2", "missing": [], "more": []},
+    {"name": "2025.12.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []},
+    {"name": "4.5.5", "missing": ["AXISFLYINGH743PRO_BMI270", "AXISFLYINGH7AIO", "DEEPSPACEH7AIO", "DOLPHINRC_F722", "HGLRCF435AIO", "SDMODELG473", "SPEEDYBEEH5DEV", "TBS_LUCID_H7_OEM", "TBS_LUCID_H7_V3", "ZEX_ATHENA_AIO"], "more": []}
+  ],
+  "radio": [
+    ["CRSF, ELRS", "USE_SERIALRX_CRSF"],
+    ["SBUS", "USE_SERIALRX_SBUS"],
+    ["Ghost", "USE_SERIALRX_GHST"],
+    ["FPort", "USE_SERIALRX_FPORT"],
+    ["IBUS", "USE_SERIALRX_IBUS"],
+    ["Spektrum", "USE_SERIALRX_SPEKTRUM"],
+    ["SRXL2", "USE_SERIALRX_SRXL2"],
+    ["Jeti EX Bus", "USE_SERIALRX_JETIEXBUS"],
+    ["MAVLink", "USE_SERIALRX_MAVLINK"],
+    ["SUMD", "USE_SERIALRX_SUMD"],
+    ["SUMH", "USE_SERIALRX_SUMH"],
+    ["XBUS", "USE_SERIALRX_XBUS"],
+    ["PPM", "USE_RX_PPM"]
+  ],
+  "telemetry": [
+    ["None", ""],
+    ["FrSky Hub", "USE_TELEMETRY_FRSKY_HUB"],
+    ["SmartPort", "USE_TELEMETRY_SMARTPORT"],
+    ["HoTT", "USE_TELEMETRY_HOTT"],
+    ["IBUS Extended", "USE_TELEMETRY_IBUS_EXTENDED"],
+    ["LTM", "USE_TELEMETRY_LTM"],
+    ["MAVLink", "USE_TELEMETRY_MAVLINK"],
+    ["SRXL", "USE_TELEMETRY_SRXL"]
+  ],
+  "osd": [
+    ["Digital", "USE_OSD_HD"],
+    ["Analog", "USE_OSD_SD"],
+    ["Digital and analog", "USE_OSD_HD USE_OSD_SD"]
+  ],
+  "motor": [
+    ["DShot", "USE_DSHOT"],
+    ["ProShot", "USE_PROSHOT"],
+    ["Multishot", "USE_MULTISHOT"],
+    ["Oneshot", "USE_ONESHOT"],
+    ["PWM", "USE_PWM_OUTPUT"],
+    ["Brushed", "USE_BRUSHED"],
+    ["DroneCAN", "USE_DRONECAN_ESC", ["2026.12.2"]]
+  ],
+  "options": [
+    ["Race Pro", "USE_RACE_PRO"],
+    ["GPS", "USE_GPS"],
+    ["LED strip", "USE_LED_STRIP"],
+    ["LED strip, 64 LEDs", "USE_LED_STRIP_64"],
+    ["VTX control", "USE_VTX"],
+    ["Pin IO", "USE_PINIO"],
+    ["Acro Trainer", "USE_ACRO_TRAINER"],
+    ["Altitude hold", "USE_ALTITUDE_HOLD", ["2026.12.2", "2026.6.2", "2025.12.5"]],
+    ["Position hold", "USE_POSITION_HOLD", ["2026.12.2", "2026.6.2", "2025.12.5"]],
+    ["Flight plan", "USE_FLIGHT_PLAN", ["2026.12.2", "2026.6.2"]],
+    ["Battery continue", "USE_BATTERY_CONTINUE"],
+    ["Camera control", "USE_CAMERA_CONTROL"],
+    ["Chirp", "USE_CHIRP"],
+    ["Dashboard", "USE_DASHBOARD"],
+    ["USB storage autorun", "USE_EMFAT_TOOLS"],
+    ["SimonK ESC flashing", "USE_ESCSERIAL_SIMONK"],
+    ["AKK SmartAudio fix", "USE_AKK_SMARTAUDIO"],
+    ["Compass", "USE_MAG"],
+    ["Optical flow", "USE_OPTICALFLOW"],
+    ["Range finder", "USE_RANGEFINDER"],
+    ["Servos", "USE_SERVOS"],
+    ["Soft serial", "USE_SOFTSERIAL", ["2026.12.2", "2026.6.2", "2025.12.5"]],
+    ["Wing", "USE_WING", ["2026.12.2", "2026.6.2", "2025.12.5"]],
+    ["Airspeed sensor", "USE_PITOT", ["2026.12.2"]],
+    ["DroneCAN", "USE_DRONECAN", ["2026.12.2"]]
+  ],
+  "ownTelemetry": ["USE_SERIALRX_CRSF", "USE_SERIALRX_FPORT", "USE_SERIALRX_GHST", "USE_SERIALRX_JETIEXBUS"],
+  "on": ["USE_RACE_PRO", "USE_GPS", "USE_LED_STRIP", "USE_VTX", "USE_PINIO", "USE_ACRO_TRAINER"]
+}

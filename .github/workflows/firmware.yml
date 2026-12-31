@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['firmware/**', '.github/workflows/firmware.yml']
+    paths: ['firmware/betaflight-2026.6.2-text-screen.patch', 'firmware/boards.py', 'firmware/get.sh', '.github/workflows/firmware.yml']
 permissions:
   contents: read
 concurrency: { group: firmware, cancel-in-progress: true }
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: firmware/get.sh "$RUNNER_TEMP/fw"
       - run: |
-          export PATH="$RUNNER_TEMP/fw/xpack-arm-none-eabi-gcc-13.3.1-1.1/bin:$PATH"
+          export PATH="$RUNNER_TEMP/fw/gcc/bin:$PATH"
           python3 firmware/boards.py build "$RUNNER_TEMP/fw/betaflight" out ${{ matrix.shard }} 20 | tee log-${{ matrix.shard }}.txt
           mv log-${{ matrix.shard }}.txt out/
       - uses: actions/upload-artifact@v4

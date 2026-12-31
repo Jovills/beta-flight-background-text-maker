@@ -1,0 +1,1652 @@
+diff --git a/mk/source.mk b/mk/source.mk
+index 94e7a16..457ea4f 100644
+--- a/mk/source.mk
++++ b/mk/source.mk
+@@ -178,6 +178,7 @@ COMMON_SRC = \
+             io/pidaudio.c \
+             osd/osd.c \
+             osd/osd_elements.c \
++            osd/osd_prearm.c \
+             osd/osd_warnings.c \
+             sensors/barometer.c \
+             sensors/rangefinder.c \
+@@ -427,6 +428,7 @@ SIZE_OPTIMISED_SRC := $(SIZE_OPTIMISED_SRC) \
+             io/spektrum_vtx_control.c \
+             osd/osd.c \
+             osd/osd_elements.c \
++            osd/osd_prearm.c \
+             osd/osd_warnings.c \
+             rx/rx_bind.c \
+             io/vtx_msp.c \
+diff --git a/src/main/cli/cli.c b/src/main/cli/cli.c
+index f5de8eb..45ed456 100644
+--- a/src/main/cli/cli.c
++++ b/src/main/cli/cli.c
+@@ -143,6 +143,7 @@ bool cliMode = false;
+ #include "pg/pin_pull_up_down.h"
+ #include "pg/pg.h"
+ #include "pg/pg_ids.h"
++#include "pg/prearm.h"
+ #include "pg/rx.h"
+ #include "pg/rx_pwm.h"
+ #include "pg/rx_spi_cc2500.h"
+@@ -6185,6 +6186,252 @@ static void cliDshotTelemetryInfo(const char *cmdName, char *cmdline)
+ 
+ #endif
+ 
++#ifdef USE_OSD_PREARM_CUSTOM
++static const char * const prearmShowNames[] = { "first", "always" };
++
++// A column as it is written in a command: 12 for the left end of a text, c for centred, c12 for centred on column 12
++static const char *prearmColumnText(uint8_t x)
++{
++    static char text[5];
++
++    if (x == (PREARM_CENTRED | PREARM_SCREEN_MIDDLE)) {
++        strcpy(text, "c");
++    } else {
++        tfp_sprintf(text, "%s%d", (x & PREARM_CENTRED) ? "c" : "", x & ~PREARM_CENTRED);
++    }
++    return text;
++}
++
++static void printPrearm(dumpFlags_t dumpMask, const prearmConfig_t *config, const prearmConfig_t *defaultConfig, const char *headingStr)
++{
++    const bool equalsDefault = defaultConfig && memcmp(config, defaultConfig, sizeof(*config)) == 0;
++
++    cliPrintSectionHeading(dumpMask, !equalsDefault, headingStr);
++    if ((dumpMask & DO_DIFF) && equalsDefault) {
++        return;
++    }
++
++    cliPrintLine("prearm reset");
++    cliPrintLinef("prearm show %s", prearmShowNames[config->show ? 1 : 0]);
++    cliPrintLinef("prearm osd %s", PREARM_SHOWS_OSD(config) ? "on" : "off");
++    if (PREARM_STICKS(config)) {
++        cliPrintLinef("prearm sticks %d", PREARM_STICKS(config) - 1);
++    }
++    cliPrintLinef("prearm turn %d", config->turn * 90);
++    if (config->glyphs[0]) {
++        cliPrintLinef("prearm glyphs %s", config->glyphs);
++    }
++
++    cliPrintLinef("prearm big %s %d %d %02X", prearmColumnText(config->big.x), config->big.y, config->big.scale, config->big.symbol);
++    if (config->big.text[0]) {
++        cliPrintLinef("prearm bigtext %s", config->big.text);
++    }
++
++    for (unsigned i = 0; i < PREARM_LINE_COUNT; i++) {
++        const prearmLine_t *line = &config->line[i];
++        if (line->text[0]) {
++            cliPrintLinef("prearm text %d %s %d %s", i, prearmColumnText(line->x), line->y, line->text);
++        }
++    }
++
++    for (unsigned y = 0; y < PREARM_PICTURE_ROWS; y++) {
++        const uint8_t *cells = config->picture[y];
++        int first = 0;
++        while (first < PREARM_PICTURE_COLS && !cells[first]) {
++            first++;
++        }
++        if (first == PREARM_PICTURE_COLS) {
++            continue;
++        }
++        int last = PREARM_PICTURE_COLS - 1;
++        while (!cells[last]) {
++            last--;
++        }
++        cliPrintf("prearm row %d %d ", y, first);
++        for (int x = first; x <= last; x++) {
++            cliPrintf("%02X", cells[x]);
++        }
++        cliPrintLinefeed();
++    }
++
++    cliPrintLinef("prearm check %04X", prearmDesignCrc(config));
++    cliPrintLinef("prearm %s", config->enabled ? "on" : "off");
++}
++
++static const char *prearmParseNumber(const char *text, int maximum, int *value)
++{
++    if (!text || !isdigit((unsigned char)*text)) {
++        return NULL;
++    }
++    *value = atoi(text);
++    if (*value > maximum) {
++        return NULL;
++    }
++    // The end of the text if this was the last argument
++    const char *next = nextArg(text);
++    return next ? next : text + strlen(text);
++}
++
++// See prearmColumnText
++static const char *prearmParseColumn(const char *args, int *x)
++{
++    if (tolower((unsigned char)*args) != 'c') {
++        return prearmParseNumber(args, PREARM_SCREEN_MIDDLE - 1, x);
++    }
++
++    args++;
++    if (*args && !isspace((unsigned char)*args)) {
++        args = prearmParseNumber(args, PREARM_SCREEN_MIDDLE - 1, x);
++        if (args) {
++            *x |= PREARM_CENTRED;
++        }
++        return args;
++    }
++
++    *x = PREARM_CENTRED | PREARM_SCREEN_MIDDLE;
++    while (isspace((unsigned char)*args)) {
++        args++;
++    }
++    return args;
++}
++
++// prearm big <x> <y> <1|2> <two hex digits: the font character to build with, or 00 for the letters themselves>
++static bool prearmParseBig(const char *args)
++{
++    int x, y, scale;
++    if (!(args = prearmParseColumn(args, &x))
++        || !(args = prearmParseNumber(args, UINT8_MAX, &y))
++        || !(args = prearmParseNumber(args, 2, &scale))
++        || !scale || strlen(args) != 2 || strspn(args, "0123456789ABCDEFabcdef") != 2) {
++        return false;
++    }
++
++    prearmBig_t *big = &prearmConfigMutable()->big;
++    big->x = x;
++    big->y = y;
++    big->scale = scale;
++    big->symbol = strtoul(args, NULL, 16);
++    return true;
++}
++
++// prearm text <line> <x> <y> [<text>]
++static bool prearmParseText(const char *args)
++{
++    int index, x, y;
++    if (!(args = prearmParseNumber(args, PREARM_LINE_COUNT - 1, &index))
++        || !(args = prearmParseColumn(args, &x))
++        || !(args = prearmParseNumber(args, UINT8_MAX, &y))
++        || strlen(args) > PREARM_LINE_LENGTH) {
++        return false;
++    }
++
++    prearmLine_t *line = &prearmConfigMutable()->line[index];
++    memset(line, 0, sizeof(*line));
++    if (*args) {
++        line->x = x;
++        line->y = y;
++        strcpy(line->text, args);
++    }
++    return true;
++}
++
++// prearm row <y> <x> <two hex digits per cell: the number of a font character, or 00 for see-through>
++static bool prearmParseRow(const char *args)
++{
++    int x, y;
++    if (!(args = prearmParseNumber(args, PREARM_PICTURE_ROWS - 1, &y))
++        || !(args = prearmParseNumber(args, PREARM_PICTURE_COLS - 1, &x))) {
++        return false;
++    }
++
++    const unsigned digits = strlen(args);
++    if (!digits || (digits & 1) || x + digits / 2 > PREARM_PICTURE_COLS || strspn(args, "0123456789ABCDEFabcdef") != digits) {
++        return false;
++    }
++
++    uint8_t cells[PREARM_PICTURE_COLS] = { 0 };
++    for (unsigned i = 0; i < digits / 2; i++) {
++        const char cell[3] = { args[i * 2], args[i * 2 + 1], '\0' };
++        cells[x + i] = strtoul(cell, NULL, 16);
++    }
++    memcpy(prearmConfigMutable()->picture[y], cells, sizeof(cells));
++    return true;
++}
++
++static void cliPrearm(const char *cmdName, char *cmdline)
++{
++    prearmConfig_t *config = prearmConfigMutable();
++    bool valid = true;
++    char *args;
++
++    if (isEmpty(cmdline)) {
++        printPrearm(DUMP_MASTER, config, NULL, NULL);
++    } else if (checkCommand(cmdline, "on")) {
++        config->enabled = true;
++    } else if (checkCommand(cmdline, "off")) {
++        config->enabled = false;
++    } else if (checkCommand(cmdline, "reset")) {
++        prearmClearDesign(config);
++    } else if (checkCommand(cmdline, "original")) {
++        prearmLoadBuiltInDesign(config);
++    } else if ((args = checkCommand(cmdline, "big"))) {
++        valid = prearmParseBig(args);
++    } else if ((args = checkCommand(cmdline, "bigtext"))) {
++        valid = strlen(args) <= PREARM_BIG_LENGTH;
++        if (valid) {
++            memset(config->big.text, 0, sizeof(config->big.text));
++            strcpy(config->big.text, args);
++        }
++    } else if ((args = checkCommand(cmdline, "show"))) {
++        valid = !strcasecmp(args, prearmShowNames[PREARM_SHOW_FIRST]) || !strcasecmp(args, prearmShowNames[PREARM_SHOW_ALWAYS]);
++        if (valid) {
++            config->show = strcasecmp(args, prearmShowNames[PREARM_SHOW_ALWAYS]) ? PREARM_SHOW_FIRST : PREARM_SHOW_ALWAYS;
++        }
++    } else if ((args = checkCommand(cmdline, "osd"))) {
++        valid = !strcasecmp(args, "on") || !strcasecmp(args, "off");
++        if (valid) {
++            config->options = (config->options & ~1) | !strcasecmp(args, "on");
++        }
++    } else if ((args = checkCommand(cmdline, "sticks"))) {
++        int row = -1;
++        valid = !strcasecmp(args, "off") || prearmParseNumber(args, UINT8_MAX / 2 - 1, &row);
++        if (valid) {
++            config->options = (row + 1) << 1 | PREARM_SHOWS_OSD(config);
++        }
++    } else if ((args = checkCommand(cmdline, "turn"))) {
++        int angle;
++        valid = prearmParseNumber(args, 270, &angle) && angle % 90 == 0;
++        if (valid) {
++            config->turn = angle / 90;
++        }
++    } else if ((args = checkCommand(cmdline, "glyphs"))) {
++        valid = strlen(args) <= PREARM_GLYPH_COUNT;
++        if (valid) {
++            memset(config->glyphs, 0, sizeof(config->glyphs));
++            strcpy(config->glyphs, args);
++        }
++    } else if ((args = checkCommand(cmdline, "text"))) {
++        valid = prearmParseText(args);
++    } else if ((args = checkCommand(cmdline, "row"))) {
++        valid = prearmParseRow(args);
++    } else if ((args = checkCommand(cmdline, "check"))) {
++        if (strtoul(args, NULL, 16) != prearmDesignCrc(config)) {
++            // Leaves Betaflight's own screen in use, rather than half a design
++            config->enabled = false;
++            cliPrintErrorLinef(cmdName, "SOME LINES DID NOT ARRIVE. PASTE THE WHOLE DESIGN AGAIN");
++        } else {
++            cliPrintHashLine("pre-arm design is complete");
++        }
++    } else {
++        valid = false;
++    }
++
++    if (!valid) {
++        cliShowParseError(cmdName);
++    }
++}
++#endif // USE_OSD_PREARM_CUSTOM
++
+ static void printConfig(const char *cmdName, char *cmdline, bool doDiff)
+ {
+     dumpFlags_t dumpMask = DUMP_MASTER;
+@@ -6326,6 +6573,10 @@ static void printConfig(const char *cmdName, char *cmdline, bool doDiff)
+ 
+             printRxFailsafe(dumpMask, rxFailsafeChannelConfigs_CopyArray, rxFailsafeChannelConfigs(0), "rxfail");
+         }
++#ifdef USE_OSD_PREARM_CUSTOM
++            printPrearm(dumpMask, &prearmConfig_Copy, prearmConfig(), "prearm");
++#endif
++
+ 
+         if (dumpMask & HARDWARE_ONLY) {
+             dumpAllValues(cmdName, HARDWARE_VALUE, dumpMask, "master");
+@@ -6559,6 +6810,19 @@ const clicmd_t cmdTable[] = {
+ #endif
+ #ifndef MINIMAL_CLI
+     CLI_COMMAND_DEF("play_sound", NULL, "[<index>]", cliPlaySound),
++#endif
++#ifdef USE_OSD_PREARM_CUSTOM
++    CLI_COMMAND_DEF("prearm", "custom pre-arm screen", "<> | on | off | reset | original\r\n"
++        "\tshow first|always\r\n"
++        "\tosd on|off\r\n"
++        "\tsticks <row>|off\r\n"
++        "\tbigtext [<text>]\r\n"
++        "\tbig <x> <y> <1|2> <symbol>\r\n"
++        "\ttext <line> <x> <y> [<text>]\r\n"
++        "\tturn 0|90|180|270\r\n"
++        "\tglyphs [<characters>]\r\n"
++        "\trow <y> <x> <cells>\r\n"
++        "\tcheck <checksum>", cliPrearm),
+ #endif
+     CLI_COMMAND_DEF("profile", "change profile", "[<index>]", cliProfile),
+     CLI_COMMAND_DEF("rateprofile", "change rate profile", "[<index>]", cliRateProfile),
+diff --git a/src/main/config/config.c b/src/main/config/config.c
+index e83dd46..805343a 100644
+--- a/src/main/config/config.c
++++ b/src/main/config/config.c
+@@ -75,6 +75,7 @@
+ #include "pg/motor.h"
+ #include "pg/pg.h"
+ #include "pg/pg_ids.h"
++#include "pg/prearm.h"
+ #include "pg/rx.h"
+ #include "pg/rx_spi.h"
+ #include "pg/sdcard.h"
+@@ -233,6 +234,10 @@ static void validateAndFixConfig(void)
+         pgResetFn_serialConfig(serialConfigMutable());
+     }
+ 
++#ifdef USE_OSD_PREARM_CUSTOM
++    prearmUpdateBuiltInDesign();
++#endif
++
+ #if defined(USE_GPS)
+     const serialPortConfig_t *gpsSerial = findSerialPortConfig(FUNCTION_GPS);
+     if (gpsConfig()->provider == GPS_MSP && gpsSerial) {
+diff --git a/src/main/osd/osd.c b/src/main/osd/osd.c
+index 7bff7f4..2ccf6cd 100644
+--- a/src/main/osd/osd.c
++++ b/src/main/osd/osd.c
+@@ -83,6 +83,7 @@
+ 
+ #include "osd/osd.h"
+ #include "osd/osd_elements.h"
++#include "osd/osd_prearm.h"
+ #include "osd/osd_warnings.h"
+ 
+ #include "pg/motor.h"
+@@ -465,6 +466,12 @@ void pgResetFn_osdElementConfig(osdElementConfig_t *osdElementConfig)
+ 
+ static void osdDrawLogo(int x, int y)
+ {
++#ifdef USE_OSD_PREARM_CUSTOM
++    if (osdPrearmIsEnabled()) {
++        return; // The logo's font characters may hold the picture of the custom pre-arm screen
++    }
++#endif
++
+     // display logo and help
+     int fontOffset = 160;
+     for (int row = 0; row < OSD_LOGO_ROWS; row++) {
+@@ -475,21 +482,11 @@ static void osdDrawLogo(int x, int y)
+     }
+ }
+ 
+-static void osdCompleteInitialization(void)
++static void osdDrawStartupScreen(void)
+ {
+     uint8_t midRow = osdDisplayPort->rows / 2;
+     uint8_t midCol = osdDisplayPort->cols / 2;
+ 
+-    armState = ARMING_FLAG(ARMED);
+-
+-    osdResetAlarms();
+-
+-    backgroundLayerSupported = displayLayerSupported(osdDisplayPort, DISPLAYPORT_LAYER_BACKGROUND);
+-    displayLayerSelect(osdDisplayPort, DISPLAYPORT_LAYER_FOREGROUND);
+-
+-    displayBeginTransaction(osdDisplayPort, DISPLAY_TRANSACTION_OPT_RESET_DRAWING);
+-    displayClearScreen(osdDisplayPort, DISPLAY_CLEAR_WAIT);
+-
+     osdDrawLogo(midCol - (OSD_LOGO_COLS) / 2, midRow - 5);
+ 
+     char string_buffer[30];
+@@ -509,6 +506,27 @@ static void osdCompleteInitialization(void)
+ #endif
+ 
+     resumeRefreshAt = micros() + (4 * REFRESH_1S);
++}
++
++static void osdCompleteInitialization(void)
++{
++    armState = ARMING_FLAG(ARMED);
++
++    osdResetAlarms();
++
++    backgroundLayerSupported = displayLayerSupported(osdDisplayPort, DISPLAYPORT_LAYER_BACKGROUND);
++    displayLayerSelect(osdDisplayPort, DISPLAYPORT_LAYER_FOREGROUND);
++
++    displayBeginTransaction(osdDisplayPort, DISPLAY_TRANSACTION_OPT_RESET_DRAWING);
++    displayClearScreen(osdDisplayPort, DISPLAY_CLEAR_WAIT);
++
++#ifdef USE_OSD_PREARM_CUSTOM
++    if (!osdPrearmIsEnabled()) // otherwise go straight to the custom pre-arm screen
++#endif
++    {
++        osdDrawStartupScreen();
++    }
++
+ #ifdef USE_OSD_PROFILES
+     setOsdProfile(osdConfig()->osdProfileIndex);
+ #endif
+@@ -1335,6 +1353,7 @@ typedef enum {
+     OSD_STATE_UPDATE_ALARMS,
+     OSD_STATE_REFRESH_PREARM,
+     OSD_STATE_UPDATE_CANVAS,
++    OSD_STATE_DRAW_PREARM_PICTURE,
+     // Elements are handled in two steps, drawing into a buffer, and then sending to the display
+     OSD_STATE_DRAW_ELEMENT,
+     OSD_STATE_DISPLAY_ELEMENT,
+@@ -1348,6 +1367,18 @@ osdState_e osdState = OSD_STATE_INIT;
+ 
+ #define OSD_UPDATE_INTERVAL_US (1000000 / osdConfig()->framerate_hz)
+ 
++#ifdef USE_SPEC_PREARM_SCREEN
++static bool osdPrearmScreenIsDue(void)
++{
++#ifdef USE_OSD_PREARM_CUSTOM
++    if (osdPrearmIsEnabled()) {
++        return osdPrearmIsVisible();
++    }
++#endif
++    return !ARMING_FLAG(ARMED) && osdConfig()->osd_show_spec_prearm;
++}
++#endif // USE_SPEC_PREARM_SCREEN
++
+ // Called periodically by the scheduler
+ bool osdUpdateCheck(timeUs_t currentTimeUs, timeDelta_t currentDeltaTimeUs)
+ {
+@@ -1368,6 +1399,12 @@ bool osdUpdateCheck(timeUs_t currentTimeUs, timeDelta_t currentDeltaTimeUs)
+             } else {
+                 osdUpdateDueUs = currentTimeUs + OSD_UPDATE_INTERVAL_US;
+             }
++
++#ifdef USE_OSD_PREARM_CUSTOM
++            if (osdPrearmSkipFrame(osdDisplayPort, currentTimeUs)) {
++                osdState = OSD_STATE_IDLE;
++            }
++#endif
+         }
+     }
+ 
+@@ -1480,7 +1517,14 @@ void osdUpdate(timeUs_t currentTimeUs)
+             break;
+         }
+ 
+-        if (backgroundLayerSupported) {
++#ifdef USE_OSD_PREARM_CUSTOM
++        osdPrearmBeginFrame(osdDisplayPort);
++        const bool hideOsdElements = osdPrearmHidesOsd();
++#else
++        const bool hideOsdElements = false;
++#endif
++
++        if (backgroundLayerSupported && !hideOsdElements) {
+             // Background layer is supported, overlay it onto the foreground
+             // so that we only need to draw the active parts of the elements.
+             displayLayerCopy(osdDisplayPort, DISPLAYPORT_LAYER_FOREGROUND, DISPLAYPORT_LAYER_BACKGROUND);
+@@ -1503,9 +1547,23 @@ void osdUpdate(timeUs_t currentTimeUs)
+ 
+         osdSyncBlink(currentTimeUs);
+ 
++#ifdef USE_OSD_PREARM_CUSTOM
++        osdState = osdPrearmIsVisible() ? OSD_STATE_DRAW_PREARM_PICTURE : OSD_STATE_DRAW_ELEMENT;
++#else
+         osdState = OSD_STATE_DRAW_ELEMENT;
++#endif
++
++        break;
++
++#ifdef USE_OSD_PREARM_CUSTOM
++    case OSD_STATE_DRAW_PREARM_PICTURE:
++        // The picture comes first, so that warnings and other elements end up on top of it
++        if (osdPrearmDrawPicture(osdDisplayPort)) {
++            osdState = OSD_STATE_DRAW_ELEMENT;
++        }
+ 
+         break;
++#endif // USE_OSD_PREARM_CUSTOM
+ 
+     case OSD_STATE_DRAW_ELEMENT:
+         {
+@@ -1537,7 +1595,7 @@ void osdUpdate(timeUs_t currentTimeUs)
+             }
+ 
+ #ifdef USE_SPEC_PREARM_SCREEN
+-            if (!ARMING_FLAG(ARMED) && osdConfig()->osd_show_spec_prearm) {
++            if (osdPrearmScreenIsDue()) {
+                 osdState = OSD_STATE_REFRESH_PREARM;
+             } else
+ #endif // USE_SPEC_PREARM_SCREEN
+@@ -1558,7 +1616,7 @@ void osdUpdate(timeUs_t currentTimeUs)
+                 } else {
+                     // Displaying the current element is complete and there are no futher elements to draw so advance
+ #ifdef USE_SPEC_PREARM_SCREEN
+-                    if (!ARMING_FLAG(ARMED) && osdConfig()->osd_show_spec_prearm) {
++                    if (osdPrearmScreenIsDue()) {
+                         osdState = OSD_STATE_REFRESH_PREARM;
+                     } else
+ #endif // USE_SPEC_PREARM_SCREEN
+@@ -1572,6 +1630,14 @@ void osdUpdate(timeUs_t currentTimeUs)
+ 
+ #ifdef USE_SPEC_PREARM_SCREEN
+     case OSD_STATE_REFRESH_PREARM:
++#ifdef USE_OSD_PREARM_CUSTOM
++        if (osdPrearmIsEnabled()) {
++            if (osdPrearmDrawText(osdDisplayPort)) {
++                osdState = OSD_STATE_COMMIT;
++            }
++            break;
++        }
++#endif
+         if (osdDrawSpec(osdDisplayPort)) {
+             // Rendering is complete
+             osdState = OSD_STATE_COMMIT;
+diff --git a/src/main/osd/osd_elements.c b/src/main/osd/osd_elements.c
+index 23ebe72..e92f6a3 100644
+--- a/src/main/osd/osd_elements.c
++++ b/src/main/osd/osd_elements.c
+@@ -170,6 +170,7 @@
+ #include "sensors/battery.h"
+ #include "sensors/sensors.h"
+ 
++#include "osd/osd_prearm.h"
+ #ifdef USE_GPS_PLUS_CODES
+ // located in lib/main/google/olc
+ #include "olc.h"
+@@ -2215,6 +2216,17 @@ bool osdDrawNextActiveElement(displayPort_t *osdDisplayPort)
+ 
+     uint8_t item = activeOsdElementArray[activeElementNumber];
+ 
++#ifdef USE_OSD_PREARM_CUSTOM
++    if (osdPrearmHidesElement(item)) {
++        backgroundRendered = false;
++        if (++activeElementNumber >= activeOsdElementCount) {
++            activeElementNumber = 0;
++            return false;
++        }
++        return true;
++    }
++#endif
++
+     if (!backgroundLayerSupported && osdElementBackgroundFunction[item] && !backgroundRendered) {
+         // If the background layer isn't supported then we
+         // have to draw the element's static layer as well.
+diff --git a/src/main/osd/osd_prearm.c b/src/main/osd/osd_prearm.c
+new file mode 100644
+index 0000000..45e0c54
+--- /dev/null
++++ b/src/main/osd/osd_prearm.c
+@@ -0,0 +1,759 @@
++/*
++ * This file is part of Betaflight.
++ *
++ * Betaflight is free software. You can redistribute this software
++ * and/or modify this software under the terms of the GNU General
++ * Public License as published by the Free Software Foundation,
++ * either version 3 of the License, or (at your option) any later
++ * version.
++ *
++ * Betaflight is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ *
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public
++ * License along with this software.
++ *
++ * If not, see <http://www.gnu.org/licenses/>.
++ */
++
++/*
++ * Custom pre-arm screen: a picture, a big text, and text lines with live values on top of them.
++ *
++ * It is shown from power up until the quad is armed, or until the pilot pushes the pitch or throttle stick up,
++ * which is also how Betaflight's post flight statistics are dismissed. It is never drawn while armed, and
++ * the OSD warnings are drawn on top of the picture.
++ */
++
++#include <ctype.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++
++#include "platform.h"
++
++#ifdef USE_OSD_PREARM_CUSTOM
++
++#include "build/version.h"
++
++#include "cli/settings.h"
++
++#include "common/maths.h"
++#include "common/printf.h"
++#include "common/time.h"
++
++#include "config/config.h"
++
++#include "drivers/display.h"
++#include "drivers/osd_symbols.h"
++#include "drivers/time.h"
++#include "drivers/vtx_common.h"
++
++#include "fc/controlrate_profile.h"
++#include "fc/rc_controls.h"
++#include "fc/runtime_config.h"
++
++#include "flight/mixer.h"
++#include "flight/pid.h"
++
++#include "io/vtx.h"
++
++#include "osd/osd.h"
++
++#include "pg/motor.h"
++#include "pg/prearm.h"
++
++#include "rx/rx.h"
++
++#include "sensors/battery.h"
++
++#include "osd_prearm.h"
++
++#define STICK_IS_UP(channel)    (rcData[channel] > 1750)
++
++// MSP DisplayPort: the longest text one message can carry, and the bytes that each message adds to it
++#define MSP_TEXT_LENGTH         30
++#define MSP_MESSAGE_OVERHEAD    10
++
++// Free space in the serial buffer needed before moving on from the picture, so that no warning gets lost
++#define MSP_RESERVE_BYTES       640
++
++// Do not let a stalled serial port hold up the OSD
++#define MSP_WAIT_LIMIT_US       (100 * 1000)
++
++// A video transmitter can only pass the screen on to the goggles while it is not receiving a new one, and
++// every frame sends the whole picture again. A few frames per second are plenty for this screen.
++#define MSP_FRAME_INTERVAL_US   (240 * 1000)
++#define MSP_STICKS_INTERVAL_US  100000  // so that the sticks move smoothly
++
++#define TEXT_BUFFER_SIZE        (PREARM_PICTURE_COLS + 1)
++#define VALUE_BUFFER_SIZE       24
++#define BIG_BUFFER_SIZE         40
++
++static struct {
++    bool visible;           // the custom screen is part of this frame
++    bool hasPicture;
++    uint8_t row;            // next picture row to draw
++    uint8_t line;           // next text line to draw
++    bool waiting;           // for space in the serial buffer
++    timeUs_t waitingSinceUs;
++    char big[BIG_BUFFER_SIZE];
++    uint8_t bigLength;
++    uint8_t bigScale;       // cells per block, 0: the text is too long for block letters
++    int8_t bigLeft;
++} frame;
++
++static bool dismissed = false;
++
++bool osdPrearmIsEnabled(void)
++{
++    return prearmConfig()->enabled;
++}
++
++bool osdPrearmIsVisible(void)
++{
++    return frame.visible;
++}
++
++bool osdPrearmHidesOsd(void)
++{
++    return frame.visible && !PREARM_SHOWS_OSD(prearmConfig());
++}
++
++bool osdPrearmHidesElement(uint8_t item)
++{
++    return item != OSD_WARNINGS && osdPrearmHidesOsd();
++}
++
++bool osdPrearmSkipFrame(const displayPort_t *displayPort, timeUs_t currentTimeUs)
++{
++    static timeUs_t lastFrameUs = 0;
++
++    if (frame.hasPicture
++        && !ARMING_FLAG(ARMED)
++        && !displayIsGrabbed(displayPort)
++        && displayPort->deviceType == DISPLAYPORT_DEVICE_TYPE_MSP
++        && cmpTimeUs(currentTimeUs, lastFrameUs) < (PREARM_STICKS(prearmConfig()) ? MSP_STICKS_INTERVAL_US : MSP_FRAME_INTERVAL_US)) {
++        return true;
++    }
++
++    lastFrameUs = currentTimeUs;
++    return false;
++}
++
++// MSP messages that do not fit into the serial buffer are dropped, so wait until there is room.
++static bool outputIsReady(const displayPort_t *displayPort, unsigned bytes)
++{
++    if (displayPort->deviceType != DISPLAYPORT_DEVICE_TYPE_MSP || displayTxBytesFree(displayPort) >= bytes) {
++        frame.waiting = false;
++        return true;
++    }
++
++    const timeUs_t currentTimeUs = micros();
++    if (!frame.waiting) {
++        frame.waiting = true;
++        frame.waitingSinceUs = currentTimeUs;
++    }
++    return cmpTimeUs(currentTimeUs, frame.waitingSinceUs) > MSP_WAIT_LIMIT_US;
++}
++
++static unsigned messageBytes(unsigned length)
++{
++    return length + MSP_MESSAGE_OVERHEAD * ((length + MSP_TEXT_LENGTH - 1) / MSP_TEXT_LENGTH);
++}
++
++static void writeText(displayPort_t *displayPort, uint8_t x, uint8_t y, const char *text, unsigned length)
++{
++    char part[MSP_TEXT_LENGTH + 1];
++
++    while (length) {
++        const unsigned partLength = MIN(length, (unsigned)MSP_TEXT_LENGTH);
++        memcpy(part, text, partLength);
++        part[partLength] = '\0';
++        displayWrite(displayPort, x, y, DISPLAYPORT_SEVERITY_NORMAL, part);
++
++        x += partLength;
++        text += partLength;
++        length -= partLength;
++    }
++}
++
++// Word by word, so that the picture stays visible in between
++static void writeWords(displayPort_t *displayPort, uint8_t x, uint8_t y, const char *text, unsigned length)
++{
++    unsigned start = 0;
++    for (unsigned i = 0; i <= length; i++) {
++        if (i == length || text[i] == SYM_BLANK) {
++            writeText(displayPort, x + start, y, &text[start], i - start);
++            start = i + 1;
++        }
++    }
++}
++
++static unsigned wordBytes(const char *text, unsigned length)
++{
++    unsigned bytes = messageBytes(length) + MSP_MESSAGE_OVERHEAD;
++    for (unsigned i = 0; i < length; i++) {
++        if (text[i] == SYM_BLANK) {
++            bytes += MSP_MESSAGE_OVERHEAD;
++        }
++    }
++    return bytes;
++}
++
++static void printVoltage(char *buff, uint16_t centivolts)
++{
++    tfp_sprintf(buff, "%d.%02d", centivolts / 100, centivolts % 100);
++}
++
++static void printVbat(char *buff)
++{
++    printVoltage(buff, getBatteryVoltage());
++}
++
++static void printCellVoltage(char *buff)
++{
++    printVoltage(buff, getBatteryAverageCellVoltage());
++}
++
++static void printCellCount(char *buff)
++{
++    tfp_sprintf(buff, "%d", getBatteryCellCount());
++}
++
++static void printRpmLimit(char *buff)
++{
++#ifdef USE_RPM_LIMIT
++    if (mixerConfig()->rpm_limit && isMotorProtocolBidirDshot()) {
++        tfp_sprintf(buff, "ON %d", mixerConfig()->rpm_limit_value);
++        return;
++    }
++#endif
++    strcpy(buff, "OFF");
++}
++
++static void printKv(char *buff)
++{
++    tfp_sprintf(buff, "%d", motorConfig()->kv);
++}
++
++static void printPoles(char *buff)
++{
++    tfp_sprintf(buff, "%d", motorConfig()->motorPoleCount);
++}
++
++static void printThrottleLimit(char *buff)
++{
++    const uint8_t type = currentControlRateProfile->throttle_limit_type;
++    if (type == THROTTLE_LIMIT_TYPE_OFF) {
++        strcpy(buff, lookupTableThrottleLimitType[type]);
++    } else {
++        tfp_sprintf(buff, "%s %d", lookupTableThrottleLimitType[type], currentControlRateProfile->throttle_limit_percent);
++    }
++}
++
++static void printMotorLimit(char *buff)
++{
++    tfp_sprintf(buff, "%d", currentPidProfile->motor_output_limit);
++}
++
++static void printPilotName(char *buff)
++{
++    strcpy(buff, pilotConfig()->pilotName);
++}
++
++static void printCraftName(char *buff)
++{
++    strcpy(buff, pilotConfig()->craftName[0] ? pilotConfig()->craftName : "NO NAME");
++}
++
++static void printPidProfile(char *buff)
++{
++    if (currentPidProfile->profileName[0]) {
++        strcpy(buff, currentPidProfile->profileName);
++    } else {
++        tfp_sprintf(buff, "%d", getCurrentPidProfileIndex() + 1);
++    }
++}
++
++static void printRateProfile(char *buff)
++{
++    if (currentControlRateProfile->profileName[0]) {
++        strcpy(buff, currentControlRateProfile->profileName);
++    } else {
++        tfp_sprintf(buff, "%d", getCurrentControlRateProfileIndex() + 1);
++    }
++}
++
++static void printFirmwareVersion(char *buff)
++{
++    strcpy(buff, FC_VERSION_STRING);
++}
++
++#ifdef USE_VTX_COMMON
++static void printVideoChannel(char *buff)
++{
++    const vtxDevice_t *vtxDevice = vtxCommonDevice();
++    uint8_t band = vtxSettingsConfig()->band;
++    uint8_t channel = vtxSettingsConfig()->channel;
++    if (band == 0) {
++        // Direct frequency set is used
++        vtxCommonLookupBandChan(vtxDevice, vtxSettingsConfig()->freq, &band, &channel);
++    }
++    tfp_sprintf(buff, "%c%s", vtxCommonLookupBandLetter(vtxDevice, band), vtxCommonLookupChannelName(vtxDevice, channel));
++}
++#endif
++
++STATIC_ASSERT(VALUE_BUFFER_SIZE > MAX_NAME_LENGTH, prearm_value_buffer_too_small_for_names);
++STATIC_ASSERT(VALUE_BUFFER_SIZE > sizeof(FC_VERSION_STRING), prearm_value_buffer_too_small_for_version);
++
++// Written as {NAME} in a text line
++static const struct {
++    const char *name;
++    void (*print)(char *buff);
++} liveValues[] = {
++    { "VBAT", printVbat },
++    { "CELL", printCellVoltage },
++    { "CELLS", printCellCount },
++    { "RPM", printRpmLimit },
++    { "KV", printKv },
++    { "POLES", printPoles },
++    { "THR", printThrottleLimit },
++    { "MOTOR", printMotorLimit },
++    { "PILOT", printPilotName },
++    { "CRAFT", printCraftName },
++    { "PID", printPidProfile },
++    { "RATE", printRateProfile },
++    { "VER", printFirmwareVersion },
++#ifdef USE_VTX_COMMON
++    { "VTX", printVideoChannel },
++#endif
++};
++
++static int hexDigit(char c)
++{
++    if (c >= '0' && c <= '9') {
++        return c - '0';
++    }
++    c = toupper((unsigned char)c);
++    return (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
++}
++
++// Fills in the live values. {97} is font character 0x97, to use the symbols of the OSD font.
++static unsigned formatLine(char *buff, unsigned size, const char *text)
++{
++    unsigned length = 0;
++
++    while (*text && length < size) {
++        const char *end = (*text == '{') ? strchr(text, '}') : NULL;
++
++        if (!end) {
++            const char c = toupper((unsigned char)*text++);
++            // Characters outside of this range are symbols
++            buff[length++] = (c >= ' ' && c <= '_') ? c : SYM_BLANK;
++            continue;
++        }
++
++        const char *name = text + 1;
++        const unsigned nameLength = end - name;
++        text = end + 1;
++
++        if (nameLength == 2 && hexDigit(name[0]) >= 0 && hexDigit(name[1]) >= 0) {
++            const uint8_t symbol = hexDigit(name[0]) * 16 + hexDigit(name[1]);
++            buff[length++] = symbol ? symbol : SYM_BLANK;
++            continue;
++        }
++
++        for (unsigned i = 0; i < ARRAYLEN(liveValues); i++) {
++            if (strlen(liveValues[i].name) == nameLength && !strncasecmp(liveValues[i].name, name, nameLength)) {
++                char value[VALUE_BUFFER_SIZE];
++                liveValues[i].print(value);
++                for (const char *p = value; *p && length < size; p++) {
++                    buff[length++] = toupper((unsigned char)*p);
++                }
++                break;
++            }
++        }
++    }
++
++    return length;
++}
++
++// Block letters. The bits of each row are its cells, from left to right
++#define BLOCK_FIRST             ' '
++#define BLOCK_ROWS              5
++#define BLOCK(width, a, b, c, d, e) ((width) << 25 | (a) << 20 | (b) << 15 | (c) << 10 | (d) << 5 | (e))
++#define BLOCK_WIDTH(block)      ((int)((block) >> 25))
++
++static const uint32_t blockLetters[] = {
++    [' ' - BLOCK_FIRST] = BLOCK(2, 0x00, 0x00, 0x00, 0x00, 0x00),
++    ['!' - BLOCK_FIRST] = BLOCK(1, 0x01, 0x01, 0x01, 0x00, 0x01),
++    ['&' - BLOCK_FIRST] = BLOCK(4, 0x04, 0x0A, 0x04, 0x0A, 0x05),
++    ['\'' - BLOCK_FIRST] = BLOCK(1, 0x01, 0x01, 0x00, 0x00, 0x00),
++    ['+' - BLOCK_FIRST] = BLOCK(3, 0x00, 0x02, 0x07, 0x02, 0x00),
++    ['-' - BLOCK_FIRST] = BLOCK(3, 0x00, 0x00, 0x07, 0x00, 0x00),
++    ['.' - BLOCK_FIRST] = BLOCK(1, 0x00, 0x00, 0x00, 0x00, 0x01),
++    ['/' - BLOCK_FIRST] = BLOCK(3, 0x01, 0x01, 0x02, 0x04, 0x04),
++    ['0' - BLOCK_FIRST] = BLOCK(4, 0x0F, 0x09, 0x09, 0x09, 0x0F),
++    ['1' - BLOCK_FIRST] = BLOCK(3, 0x02, 0x06, 0x02, 0x02, 0x07),
++    ['2' - BLOCK_FIRST] = BLOCK(4, 0x0E, 0x01, 0x06, 0x08, 0x0F),
++    ['3' - BLOCK_FIRST] = BLOCK(4, 0x0E, 0x01, 0x06, 0x01, 0x0E),
++    ['4' - BLOCK_FIRST] = BLOCK(4, 0x09, 0x09, 0x0F, 0x01, 0x01),
++    ['5' - BLOCK_FIRST] = BLOCK(4, 0x0F, 0x08, 0x0E, 0x01, 0x0E),
++    ['6' - BLOCK_FIRST] = BLOCK(4, 0x06, 0x08, 0x0E, 0x09, 0x06),
++    ['7' - BLOCK_FIRST] = BLOCK(4, 0x0F, 0x01, 0x02, 0x04, 0x04),
++    ['8' - BLOCK_FIRST] = BLOCK(4, 0x06, 0x09, 0x06, 0x09, 0x06),
++    ['9' - BLOCK_FIRST] = BLOCK(4, 0x06, 0x09, 0x07, 0x01, 0x06),
++    [':' - BLOCK_FIRST] = BLOCK(1, 0x00, 0x01, 0x00, 0x01, 0x00),
++    ['?' - BLOCK_FIRST] = BLOCK(4, 0x0E, 0x01, 0x06, 0x00, 0x04),
++    ['A' - BLOCK_FIRST] = BLOCK(4, 0x06, 0x09, 0x0F, 0x09, 0x09),
++    ['B' - BLOCK_FIRST] = BLOCK(4, 0x0E, 0x09, 0x0E, 0x09, 0x0E),
++    ['C' - BLOCK_FIRST] = BLOCK(4, 0x07, 0x08, 0x08, 0x08, 0x07),
++    ['D' - BLOCK_FIRST] = BLOCK(4, 0x0E, 0x09, 0x09, 0x09, 0x0E),
++    ['E' - BLOCK_FIRST] = BLOCK(4, 0x0F, 0x08, 0x0E, 0x08, 0x0F),
++    ['F' - BLOCK_FIRST] = BLOCK(4, 0x0F, 0x08, 0x0E, 0x08, 0x08),
++    ['G' - BLOCK_FIRST] = BLOCK(4, 0x07, 0x08, 0x0B, 0x09, 0x07),
++    ['H' - BLOCK_FIRST] = BLOCK(4, 0x09, 0x09, 0x0F, 0x09, 0x09),
++    ['I' - BLOCK_FIRST] = BLOCK(3, 0x07, 0x02, 0x02, 0x02, 0x07),
++    ['J' - BLOCK_FIRST] = BLOCK(4, 0x03, 0x01, 0x01, 0x09, 0x06),
++    ['K' - BLOCK_FIRST] = BLOCK(4, 0x09, 0x0A, 0x0C, 0x0A, 0x09),
++    ['L' - BLOCK_FIRST] = BLOCK(4, 0x08, 0x08, 0x08, 0x08, 0x0F),
++    ['M' - BLOCK_FIRST] = BLOCK(5, 0x11, 0x1B, 0x15, 0x11, 0x11),
++    ['N' - BLOCK_FIRST] = BLOCK(4, 0x09, 0x0D, 0x0B, 0x09, 0x09),
++    ['O' - BLOCK_FIRST] = BLOCK(4, 0x06, 0x09, 0x09, 0x09, 0x06),
++    ['P' - BLOCK_FIRST] = BLOCK(4, 0x0E, 0x09, 0x0E, 0x08, 0x08),
++    ['Q' - BLOCK_FIRST] = BLOCK(4, 0x06, 0x09, 0x09, 0x0B, 0x07),
++    ['R' - BLOCK_FIRST] = BLOCK(4, 0x0E, 0x09, 0x0E, 0x0A, 0x09),
++    ['S' - BLOCK_FIRST] = BLOCK(4, 0x07, 0x08, 0x06, 0x01, 0x0E),
++    ['T' - BLOCK_FIRST] = BLOCK(5, 0x1F, 0x04, 0x04, 0x04, 0x04),
++    ['U' - BLOCK_FIRST] = BLOCK(4, 0x09, 0x09, 0x09, 0x09, 0x06),
++    ['V' - BLOCK_FIRST] = BLOCK(5, 0x11, 0x11, 0x11, 0x0A, 0x04),
++    ['W' - BLOCK_FIRST] = BLOCK(5, 0x11, 0x11, 0x15, 0x1B, 0x11),
++    ['X' - BLOCK_FIRST] = BLOCK(5, 0x11, 0x0A, 0x04, 0x0A, 0x11),
++    ['Y' - BLOCK_FIRST] = BLOCK(5, 0x11, 0x0A, 0x04, 0x04, 0x04),
++    ['Z' - BLOCK_FIRST] = BLOCK(4, 0x0F, 0x01, 0x06, 0x08, 0x0F),
++};
++
++static uint32_t blockLetter(uint8_t c)
++{
++    return (c >= BLOCK_FIRST && c < BLOCK_FIRST + ARRAYLEN(blockLetters)) ? blockLetters[c - BLOCK_FIRST] : 0;
++}
++
++static bool blockHasCell(uint32_t block, int x, int row)
++{
++    return (block >> ((BLOCK_ROWS - 1 - row) * 5 + BLOCK_WIDTH(block) - 1 - x)) & 1;
++}
++
++// The first cell of a text that is length cells long, in the direction of step
++static int firstCell(int position, int length, int step)
++{
++    return position - length / 2 + (step < 0 ? length - 1 : 0);
++}
++
++// A digital video transmitter sends its screen size after start-up, and the display port only takes it over on the
++// next start. Until then it is wider than the screen.
++static int screenCols(const displayPort_t *displayPort)
++{
++    const uint8_t canvasCols = osdConfig()->canvas_cols;
++    const bool useCanvas = displayPort->deviceType == DISPLAYPORT_DEVICE_TYPE_MSP && canvasCols;
++    return useCanvas ? MIN(canvasCols, displayPort->cols) : displayPort->cols;
++}
++
++static int middleColumn(const displayPort_t *displayPort, uint8_t x)
++{
++    const uint8_t column = x & ~PREARM_CENTRED;
++    return column == PREARM_SCREEN_MIDDLE ? screenCols(displayPort) / 2 : column;
++}
++
++static void layOutBigText(const displayPort_t *displayPort)
++{
++    const prearmBig_t *big = &prearmConfig()->big;
++
++    frame.bigLength = formatLine(frame.big, sizeof(frame.big), big->text);
++
++    int width = -1;
++    for (unsigned i = 0; i < frame.bigLength; i++) {
++        const uint32_t block = blockLetter(frame.big[i]);
++        width += block ? BLOCK_WIDTH(block) + 1 : 0;
++    }
++
++    // HDZero goggles drop rows that use every column
++    const int space = screenCols(displayPort) - 2 - (big->symbol == SYM_PB_FULL ? 2 : 0);
++    if (big->scale > 1 && width * 2 <= space) {
++        frame.bigScale = 2;
++        width *= 2;
++    } else if (width <= space) {
++        frame.bigScale = 1;
++    } else {
++        frame.bigScale = 0;
++        width = MIN(frame.bigLength, screenCols(displayPort) - 2);
++        frame.bigLength = width;
++    }
++
++    frame.bigLeft = (big->x & PREARM_CENTRED) ? firstCell(middleColumn(displayPort, big->x), width, 1) : big->x;
++}
++
++// Puts the big text on top of one row of the picture
++static void addBigText(uint8_t *cells, int cols, int row)
++{
++    const uint8_t symbol = prearmConfig()->big.symbol;
++    uint8_t blocks[PREARM_PICTURE_COLS] = { 0 };
++
++    row -= prearmConfig()->big.y;
++    if (row < 0 || row >= BLOCK_ROWS) {
++        return;
++    }
++
++    int x = frame.bigLeft;
++    for (unsigned i = 0; i < frame.bigLength; i++) {
++        const uint8_t c = frame.big[i];
++
++        if (!frame.bigScale) {
++            // Ordinary letters, halfway down
++            if (row == BLOCK_ROWS / 2 && x >= 0 && x < cols && c != SYM_BLANK) {
++                cells[x] = c;
++            }
++            x++;
++            continue;
++        }
++
++        const uint32_t block = blockLetter(c);
++        if (!block) {
++            continue;
++        }
++        for (int j = 0; j < BLOCK_WIDTH(block) * frame.bigScale; j++, x++) {
++            if (x >= 0 && x < cols && blockHasCell(block, j / frame.bigScale, row)) {
++                blocks[x] = symbol ? symbol : c;
++            }
++        }
++        x += frame.bigScale;
++    }
++
++    for (x = 0; x < cols; x++) {
++        if (blocks[x]) {
++            cells[x] = blocks[x];
++        } else if (symbol == SYM_PB_FULL) {
++            // The font has characters for both ends of a bar
++            if (x > 0 && blocks[x - 1]) {
++                cells[x] = SYM_PB_CLOSE;
++            } else if (x + 1 < cols && blocks[x + 1]) {
++                cells[x] = SYM_PB_START;
++            }
++        }
++    }
++}
++
++static bool pictureIsPresent(void)
++{
++    const uint8_t *cell = &prearmConfig()->picture[0][0];
++    for (unsigned i = 0; i < sizeof(prearmConfig()->picture); i++) {
++        if (cell[i]) {
++            return true;
++        }
++    }
++    return false;
++}
++
++// Two boxes with the positions of the sticks, side by side in the middle of the screen
++#define STICK_BOX_WIDTH         7
++#define STICK_BOX_HEIGHT        5
++#define STICK_BOX_OFFSET        4   // from the middle of the screen
++#define STICK_SPRITES           3   // heights of the dot within a cell
++
++static void addSticks(const displayPort_t *displayPort, uint8_t *cells, int cols, int row)
++{
++    // Left and right stick for radio modes 1 to 4
++    static const struct {
++        uint8_t horizontal;
++        uint8_t vertical;
++    } sticks[4][2] = {
++        { { YAW, PITCH }, { ROLL, THROTTLE } },
++        { { YAW, THROTTLE }, { ROLL, PITCH } },
++        { { ROLL, PITCH }, { YAW, THROTTLE } },
++        { { ROLL, THROTTLE }, { YAW, PITCH } },
++    };
++
++    row -= PREARM_STICKS(prearmConfig()) - 1;
++    if (!PREARM_STICKS(prearmConfig()) || row < 0 || row >= STICK_BOX_HEIGHT) {
++        return;
++    }
++
++    const int mode = constrain(osdConfig()->overlay_radio_mode, 1, 4) - 1;
++    const int innerWidth = STICK_BOX_WIDTH - 2;
++    const int positions = (STICK_BOX_HEIGHT - 2) * STICK_SPRITES;
++
++    for (int i = 0; i < 2; i++) {
++        const int left = middleColumn(displayPort, PREARM_SCREEN_MIDDLE) + (i ? STICK_BOX_OFFSET : -STICK_BOX_OFFSET - STICK_BOX_WIDTH);
++        const int across = constrain(rcData[sticks[mode][i].horizontal], PWM_RANGE_MIN, PWM_RANGE_MAX - 1) - PWM_RANGE_MIN;
++        const int up = constrain(rcData[sticks[mode][i].vertical], PWM_RANGE_MIN, PWM_RANGE_MAX - 1) - PWM_RANGE_MIN;
++        const int x = 1 + across * innerWidth / (PWM_RANGE_MAX - PWM_RANGE_MIN);
++        const int y = positions - 1 - up * positions / (PWM_RANGE_MAX - PWM_RANGE_MIN);
++
++        for (int column = 0; column < STICK_BOX_WIDTH; column++) {
++            const bool side = column == 0 || column == STICK_BOX_WIDTH - 1;
++            const bool edge = row == 0 || row == STICK_BOX_HEIGHT - 1;
++            uint8_t c = side ? (edge ? '+' : SYM_STICK_OVERLAY_VERTICAL) : (edge ? SYM_STICK_OVERLAY_HORIZONTAL : 0);
++            if (column == x && row == 1 + y / STICK_SPRITES) {
++                c = SYM_STICK_OVERLAY_SPRITE_HIGH + y % STICK_SPRITES;
++            }
++            if (c && left + column >= 0 && left + column < cols) {
++                cells[left + column] = c;
++            }
++        }
++    }
++}
++
++void osdPrearmBeginFrame(const displayPort_t *displayPort)
++{
++    // Only a new push of the stick counts, not the one that has just dismissed the post flight statistics
++    static bool stickWasUp = true;
++    const bool stickIsUp = STICK_IS_UP(THROTTLE) || STICK_IS_UP(PITCH);
++
++    if (ARMING_FLAG(ARMED)) {
++        dismissed = false;
++        stickWasUp = true;
++    } else {
++        // With the stick boxes on, moving the sticks is part of the show. Only arming ends it then
++        if (stickIsUp && !stickWasUp && !PREARM_STICKS(prearmConfig())) {
++            dismissed = true;
++        }
++        stickWasUp = stickIsUp;
++    }
++
++    frame.visible = prearmConfig()->enabled
++        && !dismissed
++        && !ARMING_FLAG(ARMED)
++        && (prearmConfig()->show == PREARM_SHOW_ALWAYS || !ARMING_FLAG(WAS_EVER_ARMED));
++    if (frame.visible) {
++        layOutBigText(displayPort);
++    }
++    frame.hasPicture = frame.visible && (frame.bigLength || PREARM_STICKS(prearmConfig()) || pictureIsPresent());
++    frame.row = 0;
++    frame.line = 0;
++    frame.waiting = false;
++}
++
++bool osdPrearmDrawPicture(displayPort_t *displayPort)
++{
++    if (ARMING_FLAG(ARMED)) {
++        // Armed while this frame was being drawn: don't leave half a picture in view
++        displayClearScreen(displayPort, DISPLAY_CLEAR_NONE);
++        frame.visible = false;
++        frame.hasPicture = false;
++        return true;
++    }
++
++    if (!frame.hasPicture) {
++        return true;
++    }
++
++    const uint8_t rows = MIN(displayPort->rows, PREARM_PICTURE_ROWS);
++    const uint8_t cols = MIN(screenCols(displayPort), PREARM_PICTURE_COLS);
++
++    while (frame.row < rows) {
++        uint8_t cells[PREARM_PICTURE_COLS];
++        memcpy(cells, prearmConfig()->picture[frame.row], sizeof(cells));
++        addBigText(cells, cols, frame.row);
++        addSticks(displayPort, cells, cols, frame.row);
++
++        int first = 0;
++        while (first < cols && !cells[first]) {
++            first++;
++        }
++        int last = cols - 1;
++        while (last > first && !cells[last]) {
++            last--;
++        }
++
++        if (first == cols) {
++            // empty row
++            frame.row++;
++            continue;
++        }
++
++        char text[PREARM_PICTURE_COLS];
++        const unsigned length = last - first + 1;
++        if (!outputIsReady(displayPort, messageBytes(length))) {
++            return false;
++        }
++
++        for (unsigned i = 0; i < length; i++) {
++            text[i] = cells[first + i] ? cells[first + i] : SYM_BLANK;
++        }
++        writeText(displayPort, first, frame.row, text, length);
++
++        // One row per call keeps each step short
++        frame.row++;
++        return false;
++    }
++
++    return outputIsReady(displayPort, MSP_RESERVE_BYTES);
++}
++
++static void drawTurnedText(displayPort_t *displayPort, const prearmLine_t *line, const char *text, unsigned length)
++{
++    const char *glyphs = prearmConfig()->glyphs;
++    const int stepX = (prearmConfig()->turn == PREARM_TURN_180) ? -1 : 0;
++    const int stepY = (prearmConfig()->turn == PREARM_TURN_90) ? 1 : (prearmConfig()->turn == PREARM_TURN_270) ? -1 : 0;
++    int x = line->x;
++    int y = line->y;
++
++    if (line->x & PREARM_CENTRED) {
++        x = middleColumn(displayPort, line->x);
++        if (stepX) {
++            x = firstCell(x, length, stepX);
++        } else {
++            y = firstCell(y, length, stepY);
++        }
++    }
++
++    for (unsigned i = 0; i < length; i++, x += stepX, y += stepY) {
++        const char *glyph = (text[i] != SYM_BLANK) ? strchr(glyphs, text[i]) : NULL;
++        if (glyph && x >= 0 && x < displayPort->cols && y >= 0 && y < displayPort->rows) {
++            displayWriteChar(displayPort, x, y, DISPLAYPORT_SEVERITY_NORMAL, SYM_END_OF_FONT - (glyph - glyphs));
++        }
++    }
++}
++
++bool osdPrearmDrawText(displayPort_t *displayPort)
++{
++    if (ARMING_FLAG(ARMED) || !frame.visible) {
++        return true;
++    }
++
++    while (frame.line < PREARM_LINE_COUNT) {
++        const prearmLine_t *line = &prearmConfig()->line[frame.line];
++
++        if (!line->text[0] || line->y >= displayPort->rows) {
++            frame.line++;
++            continue;
++        }
++
++        char text[TEXT_BUFFER_SIZE];
++        unsigned length = formatLine(text, sizeof(text) - 1, line->text);
++
++        if (prearmConfig()->turn == PREARM_TURN_0) {
++            const int x = (line->x & PREARM_CENTRED) ? MAX(firstCell(middleColumn(displayPort, line->x), length, 1), 0) : line->x;
++            length = MIN(length, (unsigned)MAX(screenCols(displayPort) - x, 0));
++            if (!outputIsReady(displayPort, wordBytes(text, length))) {
++                return false;
++            }
++            writeWords(displayPort, x, line->y, text, length);
++        } else {
++            // One message per character
++            if (!outputIsReady(displayPort, length * (MSP_MESSAGE_OVERHEAD + 1))) {
++                return false;
++            }
++            drawTurnedText(displayPort, line, text, length);
++        }
++
++        frame.line++;
++        return false;
++    }
++
++    return true;
++}
++
++#endif // USE_OSD_PREARM_CUSTOM
+diff --git a/src/main/osd/osd_prearm.h b/src/main/osd/osd_prearm.h
+new file mode 100644
+index 0000000..bee2af7
+--- /dev/null
++++ b/src/main/osd/osd_prearm.h
+@@ -0,0 +1,47 @@
++/*
++ * This file is part of Betaflight.
++ *
++ * Betaflight is free software. You can redistribute this software
++ * and/or modify this software under the terms of the GNU General
++ * Public License as published by the Free Software Foundation,
++ * either version 3 of the License, or (at your option) any later
++ * version.
++ *
++ * Betaflight is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ *
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public
++ * License along with this software.
++ *
++ * If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#pragma once
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#include "common/time.h"
++
++#include "drivers/display.h"
++
++// A custom design is in use, so Betaflight's start-up logo and pre-arm screen are not drawn
++bool osdPrearmIsEnabled(void);
++
++// Call once at the start of every OSD frame. Decides what this frame shows
++void osdPrearmBeginFrame(const displayPort_t *displayPort);
++
++// The rest is about the frame that is being drawn
++bool osdPrearmIsVisible(void);
++bool osdPrearmHidesOsd(void);
++bool osdPrearmHidesElement(uint8_t item);
++
++// Both draw a small part per call and return true once there is nothing left to draw
++bool osdPrearmDrawPicture(displayPort_t *displayPort);
++bool osdPrearmDrawText(displayPort_t *displayPort);
++
++// True if a frame that is due should be left out, to give digital video systems time to send the picture
++bool osdPrearmSkipFrame(const displayPort_t *displayPort, timeUs_t currentTimeUs);
+diff --git a/src/main/pg/pg_ids.h b/src/main/pg/pg_ids.h
+index 7a97873..0db42ac 100644
+--- a/src/main/pg/pg_ids.h
++++ b/src/main/pg/pg_ids.h
+@@ -166,6 +166,7 @@
+ 
+ 
+ // 4095 is currently the highest number that can be used for a PGN due to the top 4 bits of the 16 bit value being reserved for the version when the PG is stored in an EEPROM.
++#define PG_PREARM_CONFIG            1900 // custom build only: well away from the numbers upstream is using
+ #define PG_RESERVED_FOR_TESTING_1 4095
+ #define PG_RESERVED_FOR_TESTING_2 4094
+ #define PG_RESERVED_FOR_TESTING_3 4093
+diff --git a/src/main/pg/prearm.c b/src/main/pg/prearm.c
+new file mode 100644
+index 0000000..e5108cf
+--- /dev/null
++++ b/src/main/pg/prearm.c
+@@ -0,0 +1,138 @@
++/*
++ * This file is part of Betaflight.
++ *
++ * Betaflight is free software. You can redistribute this software
++ * and/or modify this software under the terms of the GNU General
++ * Public License as published by the Free Software Foundation,
++ * either version 3 of the License, or (at your option) any later
++ * version.
++ *
++ * Betaflight is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ *
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public
++ * License along with this software.
++ *
++ * If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#include <stddef.h>
++#include <stdint.h>
++#include <string.h>
++
++#include "platform.h"
++
++#ifdef USE_OSD_PREARM_CUSTOM
++
++#include "common/crc.h"
++
++#include "drivers/osd_symbols.h"
++
++#include "pg/pg.h"
++#include "pg/pg_ids.h"
++
++#include "prearm.h"
++
++PG_REGISTER_WITH_RESET_FN(prearmConfig_t, prearmConfig, PG_PREARM_CONFIG, 0);
++
++// Tools can replace this design in a finished firmware file: they look for the name in front of it.
++// There are only bytes in it, so it has no gaps and the same layout on every processor. A new design needs a new ID.
++static const struct {
++    char name[16];
++    prearmConfig_t design;
++} builtIn __attribute__((used)) = {
++    .name = "PREARM-DESIGN-1",
++    // The aircraft name in big letters, so a name set in Betaflight Configurator is all it takes
++    .design = {
++        .enabled = true,
++        .big = {
++            .x = PREARM_CENTRED | PREARM_SCREEN_MIDDLE,
++            .y = 2,
++            .scale = 2,
++            .symbol = SYM_PB_FULL,
++            .text = "{CRAFT}",
++        },
++        .line = {
++            { .x = PREARM_CENTRED | PREARM_SCREEN_MIDDLE, .y = 8, .text = "{90}{VBAT}V" },
++            { .x = PREARM_CENTRED | PREARM_SCREEN_MIDDLE, .y = 10, .text = "THR LIMIT {THR}" },
++            { .x = PREARM_CENTRED | PREARM_SCREEN_MIDDLE, .y = 11, .text = "MOTOR LIMIT {MOTOR}" },
++            { .x = PREARM_CENTRED | PREARM_SCREEN_MIDDLE, .y = 12, .text = "RPM LIMIT {RPM}" },
++            { .x = PREARM_CENTRED | PREARM_SCREEN_MIDDLE, .y = 14, .text = "{PILOT}" },
++        },
++    },
++};
++
++static const prearmConfig_t *builtInDesign(void)
++{
++    // The compiler must not rely on the content, as it can change after compiling
++    const prearmConfig_t *design = &builtIn.design;
++    __asm__ volatile ("" : "+r" (design));
++    return design;
++}
++
++void prearmLoadBuiltInDesign(prearmConfig_t *config)
++{
++    memcpy(config, builtInDesign(), sizeof(*config));
++
++    // Texts end somewhere, whatever is in the file
++    config->glyphs[PREARM_GLYPH_COUNT] = '\0';
++    config->big.text[PREARM_BIG_LENGTH] = '\0';
++    for (unsigned i = 0; i < PREARM_LINE_COUNT; i++) {
++        config->line[i].text[PREARM_LINE_LENGTH] = '\0';
++    }
++    config->turn %= PREARM_TURN_COUNT;
++}
++
++void prearmUpdateBuiltInDesign(void)
++{
++    if (memcmp(prearmConfig()->builtInId, builtInDesign()->builtInId, sizeof(prearmConfig()->builtInId))) {
++        prearmLoadBuiltInDesign(prearmConfigMutable());
++    }
++}
++
++void pgResetFn_prearmConfig(prearmConfig_t *config)
++{
++    prearmLoadBuiltInDesign(config);
++}
++
++// An empty screen, ready for a big text in the upper half
++void prearmClearDesign(prearmConfig_t *config)
++{
++    memset(config, 0, offsetof(prearmConfig_t, builtInId));
++    config->big.x = PREARM_CENTRED | PREARM_SCREEN_MIDDLE;
++    config->big.y = 2;
++    config->big.scale = 2;
++    config->big.symbol = SYM_PB_FULL;
++}
++
++// Checksum over a whole design, so that a line lost while pasting commands can be noticed.
++// The editor calculates the same value: keep both in step.
++uint16_t prearmDesignCrc(const prearmConfig_t *config)
++{
++    uint16_t crc = 0xFFFF;
++
++    crc = crc16_ccitt(crc, config->show);
++    crc = crc16_ccitt(crc, config->options);
++    crc = crc16_ccitt(crc, config->turn);
++    crc = crc16_ccitt_update(crc, config->glyphs, strlen(config->glyphs) + 1);
++
++    crc = crc16_ccitt(crc, config->big.x);
++    crc = crc16_ccitt(crc, config->big.y);
++    crc = crc16_ccitt(crc, config->big.scale);
++    crc = crc16_ccitt(crc, config->big.symbol);
++    crc = crc16_ccitt_update(crc, config->big.text, strlen(config->big.text) + 1);
++
++    for (unsigned i = 0; i < PREARM_LINE_COUNT; i++) {
++        const prearmLine_t *line = &config->line[i];
++        crc = crc16_ccitt(crc, line->x);
++        crc = crc16_ccitt(crc, line->y);
++        crc = crc16_ccitt_update(crc, line->text, strlen(line->text) + 1);
++    }
++
++    return crc16_ccitt_update(crc, config->picture, sizeof(config->picture));
++}
++
++#endif // USE_OSD_PREARM_CUSTOM
+diff --git a/src/main/pg/prearm.h b/src/main/pg/prearm.h
+new file mode 100644
+index 0000000..a309172
+--- /dev/null
++++ b/src/main/pg/prearm.h
+@@ -0,0 +1,101 @@
++/*
++ * This file is part of Betaflight.
++ *
++ * Betaflight is free software. You can redistribute this software
++ * and/or modify this software under the terms of the GNU General
++ * Public License as published by the Free Software Foundation,
++ * either version 3 of the License, or (at your option) any later
++ * version.
++ *
++ * Betaflight is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ *
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public
++ * License along with this software.
++ *
++ * If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#pragma once
++
++#include <stdint.h>
++
++#include "pg/pg.h"
++
++// The custom pre-arm screen: a picture made of font characters, with text lines on top.
++//
++// The picture is a grid of cells. Each cell holds 0 (see-through) or the number of a font character.
++// Letters and symbols look the same in every pair of goggles, so everybody who watches sees them.
++// Characters 0xA0 to 0xFF normally hold the boot logo. A font of your own can have pieces of a real picture
++// there without losing any in-flight symbol, but then only displays with that font show the picture.
++
++#define PREARM_PICTURE_COLS     50
++#define PREARM_PICTURE_ROWS     18
++
++#define PREARM_LINE_COUNT       10
++#define PREARM_LINE_LENGTH      40
++
++#define PREARM_BIG_LENGTH       24
++
++// Columns are the left end of a text, unless this bit is set. Then they are its middle
++#define PREARM_CENTRED          0x80
++#define PREARM_SCREEN_MIDDLE    0x7F        // the middle column, whatever the width of the screen
++
++// Characters that also exist turned sideways in the font. Character n of the list is font character 0xFF - n.
++#define PREARM_GLYPH_COUNT      48
++
++typedef enum {
++    PREARM_SHOW_FIRST = 0,      // from power up until the first arm
++    PREARM_SHOW_ALWAYS,         // also after each landing
++} prearmShow_e;
++
++typedef enum {
++    PREARM_TURN_0 = 0,
++    PREARM_TURN_90,             // clockwise: text runs down the screen
++    PREARM_TURN_180,
++    PREARM_TURN_270,            // text runs up the screen
++    PREARM_TURN_COUNT
++} prearmTurn_e;
++
++// Block letters, five cells high, made of many copies of one font character
++typedef struct prearmBig_s {
++    uint8_t x;                  // like prearmLine_t
++    uint8_t y;                  // top row
++    uint8_t scale;              // cells per block: 1 or 2. Uses 1 if the text is too long for 2
++    uint8_t symbol;             // font character to build with. 0: each letter is made of itself
++    char text[PREARM_BIG_LENGTH + 1];
++} prearmBig_t;
++
++typedef struct prearmLine_s {
++    uint8_t x;                  // cell of the first character, or PREARM_CENTRED and the middle of the text
++    uint8_t y;
++    char text[PREARM_LINE_LENGTH + 1];
++} prearmLine_t;
++
++#define PREARM_SHOWS_OSD(config)    ((config)->options & 1)
++#define PREARM_STICKS(config)       ((config)->options >> 1)
++
++typedef struct prearmConfig_s {
++    uint8_t enabled;            // off: Betaflight's own start-up logo and pre-arm screen
++    uint8_t show;               // prearmShow_e
++    uint8_t options;            // bit 0: keep the normal OSD on top. The rest: 1 + top row of the stick boxes, 0: no boxes
++    uint8_t turn;               // prearmTurn_e, direction of the text lines
++    char glyphs[PREARM_GLYPH_COUNT + 1];
++    prearmBig_t big;
++    prearmLine_t line[PREARM_LINE_COUNT];
++    uint8_t picture[PREARM_PICTURE_ROWS][PREARM_PICTURE_COLS];
++    uint8_t builtInId[2];       // the built-in design that was last taken over
++} prearmConfig_t;
++
++PG_DECLARE(prearmConfig_t, prearmConfig);
++
++// Takes the design over that is part of this firmware file
++void prearmLoadBuiltInDesign(prearmConfig_t *config);
++// The same, but only if the settings were saved with another built-in design
++void prearmUpdateBuiltInDesign(void);
++
++void prearmClearDesign(prearmConfig_t *config);
++uint16_t prearmDesignCrc(const prearmConfig_t *config);
+diff --git a/src/main/target/common_pre.h b/src/main/target/common_pre.h
+index ca2f2fa..c56b545 100644
+--- a/src/main/target/common_pre.h
++++ b/src/main/target/common_pre.h
+@@ -463,3 +463,8 @@
+ #endif
+ 
+ #endif // USE_RACE_PRO
++// Picture and text of the pilot's choice in place of the start-up logo and the pre-arm screen
++#if defined(USE_OSD) && defined(USE_SPEC_PREARM_SCREEN)
++#define USE_OSD_PREARM_CUSTOM
++#endif
++

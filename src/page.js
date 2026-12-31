@@ -324,7 +324,7 @@ function report() {
   const load = linkLoad(perRow(codesNow(), sys.cols, sys.rows)), max = budget(), many = full() && result.unique > max; root.dataset.load = Math.round(load.load * 100); root.dataset.tiles = `${result.tiles.length} ${result.unique} ${max} ${result.look}`;
   blocked = sys.mono || load.ok ? '' : load.widest > 49 ? 'One row uses the whole width. The goggles leave such rows out, so make something narrower.' : state.paint ? 'This is too much for the video transmitter. Erase some of it, or make the picture smaller.' : artNow() ? 'This is too much for the video transmitter. Use a shorter name or fewer lines.' : 'This is too much for the video transmitter. Make the picture smaller.';
   $('warn').textContent = blocked; $('note').textContent = blocked ? '' : many ? 'There is more detail than the font can hold, so the picture is simplified.' : sys.mono ? 'Everyone who watches your video sees this.' : full() ? 'Everyone sees the small text. Only goggles with your font see the rest.' : 'Everyone on HDZero sees this.' + (artNow() && state.frame.off && state.frame.sym ? ' The frame is left out, there is no room for it on the radio link.' : '');
-  $('get').disabled = $('write').disabled = $('copy').disabled = !!blocked; $('cmds').value = blocked ? '' : commands(design()); $('copyState').textContent = '';
+  $('get').disabled = $('makeGet').disabled = $('write').disabled = $('copy').disabled = !!blocked; $('cmds').value = blocked ? '' : commands(design()); $('copyState').textContent = '';
 }
 function design() {
   const map = new Uint8Array(PIC_COLS * PIC_ROWS); result.base.forEach((c, i) => { map[(i / sys.cols | 0) * PIC_COLS + i % sys.cols] = c; });
@@ -359,29 +359,94 @@ async function saveFile(filename, data) {
 }
 const whyNot = e => e instanceof TypeError || e?.message === 'offline' ? 'Could not get the firmware. Check your internet connection and try again.' : e?.message === 'damaged' ? 'The firmware did not arrive in one piece. Try again in a few minutes.' : e?.code === 'declined' ? 'Not saved.' : hosted ? 'Saving is not possible in this view. Open the page from GitHub or as a file on your computer.' : 'Something went wrong while making the file. Reload the page and try again.';
 const sayIn = id => (text, k = '') => { const s = $(id); s.textContent = text; s.dataset.k = k; }, say = sayIn('state'), sayText = say;
-// The firmware for every board lies next to the source on GitHub. index.json has their names and what is in each file
-const FROM = 'https://raw.githubusercontent.com/Jovills/beta-flight-background-text-maker/firmware/'; let boards = null;
+// Two kinds of firmware lie next to the source on GitHub: one that is ready for every board, on the branch "firmware" (index.json has
+// the names and what is in each file), and the ones that somebody asked for with their own options, on the branch "builds"
+const REPO = 'Jovills/beta-flight-background-text-maker', RAW = `https://raw.githubusercontent.com/${REPO}/`, FROM = RAW + 'firmware/', READY = '2026.6.2', MAKE = 'bf-text-maker-build'; let boards = null, menu = null;
+let make = { own: false, version: '', radio: '', telemetry: '', osd: '', motor: '', on: [], defines: '' };
 async function getBoards() {
-  if (boards) return boards; const r = await fetch(FROM + 'index.json'); if (!r.ok) throw Error('offline'); boards = await r.json();
+  if (boards) return boards; const r = await fetch(FROM + 'index.json'); if (!r.ok) throw Error('offline'); const list = await r.json(), known = new Set(list.map(b => b.target));
+  for (const v of menu?.versions || []) for (const b of v.more) if (!known.has(b.target)) { known.add(b.target); list.push({ ...b, only: v.name }); }
+  boards = list.sort((a, b) => a.target < b.target ? -1 : 1);
   $('boardList').replaceChildren(...boards.map(b => Object.assign(document.createElement('option'), { value: b.target, label: [b.maker, b.mcu].filter(Boolean).join(', ') }))); return boards;
 }
 const findBoard = async name => { const n = name.trim().toUpperCase(), all = await getBoards(); return all.find(b => b.target.toUpperCase() === n) || all.find(b => b.board.toUpperCase() === n); };
-async function getImage(b) {
-  const r = await fetch(FROM + b.target + '.bin'); if (!r.ok) throw Error('offline'); const image = inflate(new Uint8Array(await r.arrayBuffer()), b.size); if (crc32(image) !== b.crc) throw Error('damaged'); return image;
+async function getImage(b, from) {
+  const r = await fetch(from + '.bin'); if (!r.ok) throw Error('offline'); const image = inflate(new Uint8Array(await r.arrayBuffer()), b.size); if (crc32(image) !== b.crc) throw Error('damaged'); return image;
 }
-$('get').onclick = async () => {
+
+// ---- firmware with your own options. The same list, options.json, tells the build machine what may be asked for
+const rowsOf = k => menu[k].filter(o => !o[2] || o[2].includes(make.version)), choice = k => rowsOf(k).find(o => o[1] === make[k]) || rowsOf(k)[0], ownTelemetry = () => menu.ownTelemetry.includes(make.radio);
+const defineList = () => make.defines.split(/[\s,;]+/).map(t => t.replace(/^-D/, '')).filter(Boolean), okDefine = t => /^[A-Za-z_][A-Za-z0-9_]{0,63}(=-?[A-Za-z0-9_.]{1,32})?$/.test(t);
+const onNow = () => rowsOf('options').map(o => o[1]).filter(o => make.on.includes(o));
+function makeProblem() { // the first thing that stands in the way of this build
+  if (!make.own) return ''; const osd = make.osd.split(' '), odd = defineList().find(t => !okDefine(t)), on = onNow();
+  return sys.mono && !osd.includes('USE_OSD_SD') ? 'Your screen is for analog video. Choose an OSD type with analog in it.' : !sys.mono && !osd.includes('USE_OSD_HD') ? 'Your screen is for HDZero. Choose an OSD type with digital in it.' : odd ? `“${odd.slice(0, 30)}” is not a custom define. Write NAME or NAME=VALUE, with a space between two of them.` : defineList().length > 20 ? 'That is more than 20 custom defines.' : on.includes('USE_POSITION_HOLD') && !on.includes('USE_GPS') && !on.includes('USE_OPTICALFLOW') ? 'Position hold needs GPS or Optical flow.' : on.includes('USE_FLIGHT_PLAN') && !on.includes('USE_GPS') ? 'Flight plan needs GPS.' : '';
+}
+async function orderFor(board) {
+  const options = [...new Set([make.radio, ownTelemetry() ? '' : make.telemetry, ...make.osd.split(' '), make.motor, ...onNow()].filter(Boolean))].sort(), defines = [...new Set(defineList())].sort();
+  const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode([menu.build, make.version, board, options.join(' '), defines.join(' ')].join('|')));
+  return { id: [...new Uint8Array(sum)].map(v => v.toString(16).padStart(2, '0')).join('').slice(0, 20), version: make.version, board, options, defines };
+}
+// null: not built yet. The address changes each time, or an old "not there" would be kept for minutes
+async function lookUp(o) {
+  const r = await fetch(`${RAW}builds/${o.id}.json?${Date.now()}`, { cache: 'no-store' }); if (r.status === 404) return null; if (!r.ok) throw Error('offline'); const b = await r.json();
+  if (b.target !== o.board || b.version !== o.version || String(b.options) !== String(o.options) || String(b.defines) !== String(o.defines)) throw Error('damaged'); return b;
+}
+const requestLink = o => `https://github.com/${REPO}/issues/new?` + new URLSearchParams({ title: `Build firmware: ${o.board}, Betaflight ${o.version}`, body: `Press the green button below. GitHub then builds this firmware and closes the request by itself, usually within 3 minutes.\n\n\`\`\`json\n${JSON.stringify({ version: o.version, board: o.board, options: o.options, defines: o.defines })}\n\`\`\`\n` });
+let watched = null; // the build that the page is looking out for
+const stopWaiting = () => { if (watched) { clearTimeout(watched.t); watched = null; } $('order').hidden = true; };
+function waitFor(o) {
+  stopWaiting(); const w = watched = { o, since: 0, t: 0 }; $('orderLink').href = requestLink(o); $('orderText').textContent = `${o.board} with Betaflight ${o.version} and exactly these options has not been built before, so GitHub has to build it first.`; $('order').hidden = false; $('orderState').textContent = ''; $('orderState').dataset.k = ''; panel(true); $('order').scrollIntoView({ block: 'nearest' });
+  $('orderLink').onclick = () => { if (w !== watched) return; w.since ||= Date.now(); clearTimeout(w.t); w.t = setTimeout(look, 4000); tell(); };
+  const tell = () => { const m = (Date.now() - w.since) / 60000; $('orderState').textContent = m < 12 ? `Waiting for GitHub${m >= 1 ? `, ${Math.floor(m)} min` : ''}. You can leave this page open and go on designing.` : 'This takes longer than usual. Look at your request on GitHub: it says there if something went wrong.'; };
+  const look = async () => {
+    if (w !== watched) return; let r = null; try { r = await lookUp(o); } catch { /* no connection for a moment */ } if (w !== watched) return;
+    if (!r) { tell(); w.t = setTimeout(look, Date.now() - w.since < 12 * 60000 ? 8000 : 60000); return; }
+    stopWaiting(); if (r.error) { panel(true); showMake(r.error); say(r.error, 'err'); } else getFile();
+  };
+}
+async function getFile() {
   if (!$('board').value.trim()) { $('board').focus(); return say(usb ? 'Type the name of your flight controller first, or press Read from drone.' : 'Type the name of your flight controller first.', 'err'); }
   const b = $('get'); b.disabled = true; say('Getting the firmware…');
   try {
-    const r = await findBoard($('board').value); if (!r) { $('board').focus(); return say('There is no flight controller with that name. Pick one from the list.', 'err'); }
-    const image = await getImage(r), board = r.target; say('Putting your design in…'); await settled();
-    const hex = writeHex(bake(image, design()), r.parts, r.start), name = `betaflight_2026.6.2_${r.mcu}_${board}_${nameText().replace(/[^A-Za-z0-9-]+/g, ' ').trim().replace(/ /g, '-') || 'text'}`, files = [[name + '.hex', new TextEncoder().encode(hex)], ...needsFont() ? await fontFiles() : []]; let file = name + '.hex', data = files[0][1];
+    const own = make.own, found = await findBoard($('board').value); if (!found) { $('board').focus(); return say('There is no flight controller with that name. Pick one from the list.', 'err'); }
+    const board = found.target; let r = found, from = FROM + board, version = READY;
+    if (!own && found.only) { panel(true); return say(`Betaflight ${READY} does not know this flight controller yet. Choose My own build with ${found.only}.`, 'err'); }
+    if (own) {
+      const bad = makeProblem() || (menu.versions.find(v => v.name === make.version).missing.includes(board) || found.only && found.only !== make.version ? `Betaflight ${make.version} does not have this flight controller. Choose another version.` : ''); if (bad) { panel(true); showMake(bad); return say(bad, 'err'); }
+      const o = await orderFor(board); r = await lookUp(o); version = o.version; from = RAW + 'builds/' + o.id;
+      if (!r) { say('This build has to be made first.'); return waitFor(o); } if (r.error) { panel(true); showMake(r.error); return say(r.error, 'err'); }
+    }
+    const image = await getImage(r, from); say('Putting your design in…'); await settled();
+    const hex = writeHex(bake(image, design()), r.parts, r.start), name = `betaflight_${version}_${r.mcu}_${board}_${own ? 'own_' : ''}${nameText().replace(/[^A-Za-z0-9-]+/g, ' ').trim().replace(/ /g, '-') || 'text'}`, files = [[name + '.hex', new TextEncoder().encode(hex)], ...needsFont() ? await fontFiles() : []]; let file = name + '.hex', data = files[0][1];
     if (hosted || files.length > 1) { for (const f of files) { const p = await pack(f[1]); if (p) f.push(p); } file = name + '.zip'; data = zip(files); }
-    await saveFile(file, data); say(`Saved ${file}`, 'ok'); $('howFile').textContent = file.endsWith('zip') ? `Your file is ${file}. Unzip it first.` : `Your file is ${file}.`; how(true);
+    await saveFile(file, data); stopWaiting(); panel(false); say(`Saved ${file}`, 'ok'); $('howFile').textContent = file.endsWith('zip') ? `Your file is ${file}. Unzip it first.` : `Your file is ${file}.`; $('howVersion').textContent = version; how(true);
   } catch (e) { say(whyNot(e), 'err'); } finally { b.disabled = !!blocked; }
-};
-const how = on => { $('how').hidden = !on; if (on) { $('how').scrollTop = 0; $('howClose').focus(); } };
-$('howBtn').onclick = () => how(true); $('howClose').onclick = () => { how(false); $('howBtn').focus(); }; document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('how').hidden) how(false); });
+}
+$('get').onclick = $('makeGet').onclick = getFile;
+const panel = on => { $('make').hidden = !on; if (on) { how(false); showMake(); } };
+const option = (v, t) => Object.assign(document.createElement('option'), { value: v, textContent: t });
+function showMake(problem = makeProblem()) {
+  if (!menu) return; document.querySelectorAll('[name=own]').forEach(e => { e.checked = e.value === (make.own ? '1' : '0'); }); $('ownBuild').hidden = !make.own; $('readyBuild').hidden = make.own;
+  for (const k of ['version', 'radio', 'telemetry', 'osd', 'motor']) { const rows = k === 'version' ? menu.versions.map(v => [v.name + (v.note ? `, ${v.note}` : ''), v.name]) : rowsOf(k), e = $('m-' + k); if (k !== 'version' && !rows.some(o => o[1] === make[k])) make[k] = rows[0][1]; e.replaceChildren(...rows.map(o => option(o[1], o[0]))); e.value = make[k]; }
+  $('m-telemetry').disabled = ownTelemetry(); if (ownTelemetry()) { $('m-telemetry').replaceChildren(option('', 'Comes with the radio')); }
+  $('m-options').replaceChildren(...rowsOf('options').map(([name, id]) => { const l = Object.assign(document.createElement('label'), { className: 'tick' }), c = Object.assign(document.createElement('input'), { type: 'checkbox', checked: make.on.includes(id) }); c.dataset.option = id; l.append(c, name); return l; }));
+  if ($('m-defines').value !== make.defines) $('m-defines').value = make.defines; $('makeWarn').textContent = problem;
+  $('makeBtn').textContent = make.own ? ['Firmware: ' + make.version, make.on.includes('USE_RACE_PRO') && 'Race Pro', choice('osd')[0].toLowerCase() + ' OSD'].filter(Boolean).join(', ') : `Firmware: ${READY}, Race Pro`; SAMPLE.VER = make.own ? make.version : READY;
+}
+const newMake = () => { stopWaiting(); say(''); writeStore(MAKE, make); showMake(); paint(); };
+document.querySelectorAll('[name=own]').forEach(e => { e.onchange = () => { make.own = e.value === '1'; newMake(); }; });
+for (const k of ['version', 'radio', 'telemetry', 'osd', 'motor']) $('m-' + k).onchange = e => { make[k] = e.target.value; newMake(); };
+$('m-options').onchange = e => { const id = e.target.dataset.option; make.on = make.on.filter(o => o !== id); if (e.target.checked) make.on.push(id); newMake(); $('m-options').querySelector(`[data-option=${id}]`).focus(); };
+$('m-defines').oninput = e => { make.defines = e.target.value.slice(0, 1500); stopWaiting(); $('makeWarn').textContent = makeProblem(); writeStore(MAKE, make); };
+$('makeBtn').onclick = () => panel($('make').hidden); $('makeClose').onclick = () => { panel(false); $('makeBtn').focus(); };
+function startMake() { // what was chosen last time, as far as it still exists
+  const k = readStore(MAKE) || {}, first = { version: menu.versions[0].name, radio: menu.radio[0][1], telemetry: '', osd: sys.mono ? 'USE_OSD_SD' : 'USE_OSD_HD', motor: menu.motor[0][1] }; make = { own: k.own === true, on: Array.isArray(k.on) ? k.on.filter(o => menu.options.some(m => m[1] === o)) : [...menu.on], defines: typeof k.defines === 'string' ? k.defines.slice(0, 1500) : '' };
+  for (const n in first) { const rows = n === 'version' ? menu.versions.map(v => ['', v.name]) : menu[n]; make[n] = rows.some(o => o[1] === k[n]) ? k[n] : first[n]; } showMake();
+}
+
+const how = on => { $('how').hidden = !on; if (on) { $('make').hidden = true; $('how').scrollTop = 0; $('howClose').focus(); } };
+$('howBtn').onclick = () => how(true); $('howClose').onclick = () => { how(false); $('howBtn').focus(); }; document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('how').hidden) how(false); else if (!$('make').hidden) panel(false); } });
 
 // ---- the USB cable
 let usb = 'serial' in navigator; try { if (document.featurePolicy?.allowsFeature('serial') === false) usb = false; } catch { /* then it is allowed */ }
@@ -701,6 +766,7 @@ $('l-write').onclick = () => { if (needPicture()) return; overCable(async port =
 // ---- start
 start0(); window.claude?.hot?.snapshot?.(() => bundle());
 const start = async kept => {
+  menu = await load1('options.json'); startMake();
   const b = readStore(BOARD); if (typeof b === 'string') $('board').value = b; getBoards().then(showBoard).catch(() => { /* asked again when the file is wanted */ }); sync(); paint();
   const [f] = await Promise.all([load1('fonts.json'), ...PRESETS.filter(p => !['blocks', 'small'].includes(p.font)).map(p => document.fonts?.load(`40px "${p.font}"`).catch(() => {}))]); fonts = f;
   try { await load(kept?.state ? kept : readStore(STORE)); } catch { start0(); await adopt(); }

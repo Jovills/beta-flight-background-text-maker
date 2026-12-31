@@ -1,0 +1,59 @@
+# Builds the firmware that somebody asked for on the page. The request is an issue with the settings in it.
+# The part that handles the request text and runs the compiler has no write access
+name: Custom firmware
+on:
+  issues: { types: [opened] }
+permissions: {}
+jobs:
+  build:
+    if: startsWith(github.event.issue.title, 'Build firmware:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: read }
+    outputs: { id: '${{ steps.read.outputs.id }}', why: '${{ steps.read.outputs.why }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: read
+        env: { BODY: '${{ github.event.issue.body }}' }
+        run: |
+          if answer=$(python3 firmware/custom.py read "$RUNNER_TEMP/order.json"); then echo "id=$answer" >> "$GITHUB_OUTPUT"; echo "version=$(jq -r .version "$RUNNER_TEMP/order.json")" >> "$GITHUB_OUTPUT"
+          else echo "why=$answer" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.read.outputs.id
+        id: have
+        env: { AT: '${{ github.repository }}/builds/${{ steps.read.outputs.id }}.json' }
+        run: if curl -sfo /dev/null "https://raw.githubusercontent.com/$AT?${{ github.run_id }}"; then echo "it=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.read.outputs.id && !steps.have.outputs.it
+        env: { VERSION: '${{ steps.read.outputs.version }}' }
+        run: |
+          set -o pipefail; firmware/get.sh "$RUNNER_TEMP/fw" "$VERSION" | tail -3
+          PATH="$RUNNER_TEMP/fw/gcc/bin:$PATH" python3 firmware/custom.py build "$RUNNER_TEMP/order.json" "$RUNNER_TEMP/fw/betaflight" out
+      - if: steps.read.outputs.id && !steps.have.outputs.it
+        uses: actions/upload-artifact@v4
+        with: { name: firmware, path: out, retention-days: 1, compression-level: 0 }
+  answer:
+    needs: build
+    if: always() && startsWith(github.event.issue.title, 'Build firmware:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: write, issues: write, actions: read }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ID: ${{ needs.build.outputs.id }}
+      WHY: ${{ needs.build.outputs.why }}
+      WENT: ${{ needs.build.result }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - run: |
+          say() { gh issue comment "$ISSUE" --body "$1"; gh issue close "$ISSUE" --reason "$2"; exit 0; }
+          if [ -n "$WHY" ]; then say "This was not built. $WHY" "not planned"; fi
+          if [ "$WENT" != success ] || ! [[ "$ID" =~ ^[0-9a-f]{20}$ ]]; then say "The build machine had a problem. Press Get firmware file on the page and order it again." "not planned"; fi
+          gh run download "$GITHUB_RUN_ID" -n firmware -D out || say "This firmware was built before. Go back to the page: the file saves itself there." completed
+          put() { # a file on the branch "builds". Two builds can finish at the same moment, so try again
+            [ -f "out/$1" ] || return 0; test "$(stat -c %s "out/$1")" -lt 3000000; base64 -w0 "out/$1" > b64; jq -n --rawfile c b64 --arg m "$1" '{message:$m,branch:"builds",content:$c}' > body.json
+            for i in 1 2 3 4 5 6; do gh api -X PUT "repos/$GH_REPO/contents/$1" --input body.json --silent && return 0; gh api "repos/$GH_REPO/contents/$1?ref=builds" --silent && return 0; sleep $((RANDOM % 5 + 1)); done; return 1
+          }
+          put "$ID.bin" && put "$ID.json" || say "The finished file could not be saved. Order it again in a few minutes." "not planned"
+          if why=$(jq -er .error "out/$ID.json"); then say "This was not built. $why" "not planned"; fi
+          say "Your firmware is ready. Go back to the page: the file saves itself there. If you closed the page, open it again and press Get firmware file." completed

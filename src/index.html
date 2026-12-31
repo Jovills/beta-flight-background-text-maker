@@ -184,6 +184,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
 
   <div class="export" id="s-export">
     <div class="f"><label for="board" class="lab">Flight controller</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="board" class="grow" list="boardList" placeholder="Type its name" autocomplete="off" spellcheck="false"><button id="ask" data-if="usb" style="flex:none;min-height:40px">Read from drone</button></div><datalist id="boardList"></datalist><p class="hint" id="boardInfo" hidden></p></div>
+    <button id="makeBtn" title="Betaflight version, Race Pro, OSD type, custom defines">Firmware</button>
     <div class="row"><button class="primary" id="get">Get firmware file</button><button id="write" data-if="usb" title="For a drone that already has this firmware">Write to drone</button></div>
     <p class="stat" id="state" role="status"></p>
     <button class="plain" id="howBtn">How do I put it on the drone?</button>
@@ -191,7 +192,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
 </aside>
 
 <style>
-[data-mode=logo] :is(#s-text,#s-art,#s-info,#s-pic,#s-style,#more,#s-export,#s-view,#looks,#how),:root:not([data-mode=logo]) .only-logo{display:none!important}
+[data-mode=logo] :is(#s-text,#s-art,#s-info,#s-pic,#s-style,#more,#s-export,#s-view,#looks,.sheet),:root:not([data-mode=logo]) .only-logo{display:none!important}
 #l-pic{border-top:0!important;margin-top:0!important}
 .stage{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:12px;min-height:0}
 .glass{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;background:var(--stage);color:#e6ebdc;border-radius:8px;padding:10px 14px;min-height:0}
@@ -228,9 +229,13 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
   <div class="looks" id="looks" role="group" aria-label="Presets"></div>
 
 <style>
-#how{position:absolute;inset:12px;z-index:5;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:22px clamp(18px,4vw,44px) 28px}
-#how h2{font-size:26px;line-height:1.15}#how h3{margin:0 0 4px;font-size:17px}
-#how .head{display:flex;justify-content:space-between;gap:16px;align-items:start}
+.sheet{position:absolute;inset:12px;z-index:5;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:22px clamp(18px,4vw,44px) 28px}
+.sheet h2{font-size:26px;line-height:1.15}.sheet h3{margin:0 0 4px;font-size:17px}
+#make>.seg{margin:18px 0 16px;max-width:420px}#ownBuild{gap:16px;max-width:880px}.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px 16px}
+#make fieldset{border:0;margin:0;padding:0;min-width:0}#m-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:2px 16px;margin-top:4px}
+#order{display:grid;gap:10px;padding:16px 18px;border-radius:8px;background:var(--soft)}.button{display:inline-grid;place-items:center;min-height:44px;padding:0 18px;border-radius:5px;background:var(--accent);color:var(--accent-ink);font-weight:600;text-decoration:none}
+#makeGet{display:none;min-height:46px}#makeBtn{font-weight:400;text-align:left;font-size:14px}
+.sheet .head{display:flex;justify-content:space-between;gap:16px;align-items:start}
 #how ol{list-style:none;counter-reset:n;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:22px 30px}
 #how li{counter-increment:n;display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:12px;align-content:start}
 #how li::before{content:counter(n);grid-row:span 3;width:38px;height:38px;display:grid;place-items:center;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:18px}
@@ -246,17 +251,37 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
   #s-text{order:2;padding-top:14px}.looks,.kit{order:3}.kit{border-radius:0;max-height:none}.looks{padding:14px 16px 4px;grid-auto-columns:132px;background:var(--panel)}
   #s-art,#s-info{order:4}#s-pic{order:5}#s-style{order:6}#more{order:7}#s-export{order:8;position:static;padding-bottom:24px!important}
   .card+.card{margin-top:0;border-top:0}.side>.card{padding-top:16px}#more{padding-top:12px}
-  #how{position:fixed;inset:0;border:0;border-radius:0}
+  .sheet{position:fixed;inset:0;border:0;border-radius:0}#makeGet{display:block}
   button,select,.seg label{min-height:44px}.chip{min-height:40px}.glass button{min-height:36px}
 }
 @media (max-width:480px){.glass strong{display:none}.glass .row,.glass span.row{flex-wrap:nowrap;gap:6px}.glass span.row{flex:1}.glass span.row button{flex:1;padding:0 6px}}
 </style>
-  <section id="how" hidden aria-label="How to put it on the drone">
+  <section id="make" class="sheet" hidden aria-label="Firmware">
+    <div class="head"><h2>Firmware</h2><button id="makeClose">Done</button></div>
+    <div class="seg" role="radiogroup" aria-label="Which firmware"><label><input type="radio" name="own" value="0" id="own-0">Ready-made</label><label><input type="radio" name="own" value="1" id="own-1">My own build</label></div>
+    <p id="readyBuild">Betaflight 2026.6.2 with Race Pro, for digital and analog, with all common receivers. It saves straight away.</p>
+    <div id="ownBuild" class="f" hidden>
+      <div class="picks">
+        <label class="f"><span>Betaflight version</span><select id="m-version"></select></label>
+        <label class="f"><span>OSD type</span><select id="m-osd"></select></label>
+        <label class="f"><span>Radio</span><select id="m-radio"></select></label>
+        <label class="f"><span>Telemetry</span><select id="m-telemetry"></select></label>
+        <label class="f"><span>Motors</span><select id="m-motor"></select></label>
+      </div>
+      <fieldset><legend class="lab">Options</legend><div id="m-options"></div></fieldset>
+      <label class="f"><span>Custom defines</span><input type="text" id="m-defines" placeholder="NAME or NAME=VALUE" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <p class="stat" id="makeWarn" role="alert" data-k="err"></p>
+      <button class="primary" id="makeGet">Get firmware file</button>
+      <p class="hint" id="makeHint">A combination that nobody has used before is built by GitHub first. That takes about 3 minutes and a free GitHub account.</p>
+      <div id="order" hidden><h3>GitHub has to build this one</h3><p id="orderText"></p><p><a id="orderLink" class="button" target="_blank" rel="noopener">Order it on GitHub</a></p><p>Everything is filled in there. Press the green <strong>Create</strong> button, then come back here. The file saves itself when it is ready.</p><p class="stat" id="orderState" role="status"></p></div>
+    </div>
+  </section>
+  <section id="how" class="sheet" hidden aria-label="How to put it on the drone">
     <div class="head"><div><h2>Put it on the drone</h2><p class="hint" id="howFile"></p></div><button id="howClose">Close</button></div>
     <ol>
       <li><h3>Save your settings</h3><p>Flashing wipes them. Open Betaflight Configurator, go to the <strong>CLI</strong> tab, type <code>diff all</code> and save the text.</p></li>
       <li><h3>Flash the file</h3><p>Take the props off. In the <strong>Update Firmware</strong> tab, press <strong>Load Firmware [Local]</strong>, pick the file, then press <strong>Flash Firmware</strong>.</p></li>
-      <li><h3>Put your settings back</h3><p>Paste the saved text into the CLI tab and press Enter. If it comes from another Betaflight version than 2026.6, set the drone up by hand instead.</p></li>
+      <li><h3>Put your settings back</h3><p>Paste the saved text into the CLI tab and press Enter. If it comes from another Betaflight version than <span id="howVersion">2026.6.2</span>, set the drone up by hand instead.</p></li>
       <li data-if="mine"><h3>Load the font</h3><p>Copy the <code>resource</code> folder from the ZIP onto the top level of the goggles' SD card, then restart the goggles.</p></li>
       <li data-if="mono"><h3>Load the font</h3><p>In Configurator's <strong>OSD</strong> tab, open the Font Manager, press Open Font File, pick <code>background.mcm</code>, then Upload Font. If that fails, plug in the battery too.</p></li>
       <li><h3>Plug in the battery</h3><p>Your text shows in the goggles until you arm. Push the pitch or throttle stick up to hide it earlier, unless Moving sticks is on. Warnings always stay on top.</p></li>
@@ -267,7 +292,7 @@ details>summary::before{content:"";width:7px;height:7px;flex:none;border:solid v
       <div><h3>Change it inside Betaflight</h3><p>Choose <strong>Aircraft name</strong> above the small text. The big text then follows the name in Configurator's Configuration tab.</p></div>
       <div><h3>Back to normal</h3><p>Type <code>prearm off</code> in the CLI tab, then <code>save</code>. Do this before a race where the limits get checked.</p></div>
     </div>
-    <p class="small">Works on almost every flight controller that runs Betaflight. Only flash a file made for your exact board: press Read from drone, or type <code>version</code> in the CLI tab and look for <code>board_name</code>. The firmware is Betaflight 2026.6.2 with this one screen added. It has been tested on a simulated drone and simulated goggles, not on a real one yet. Free software under the GPL 3, source on <a href="https://github.com/Jovills/beta-flight-background-text-maker" target="_blank" rel="noopener">GitHub</a>. Not affiliated with Betaflight or HDZero. Your text and pictures stay in your browser.</p>
+    <p class="small">Works on almost every flight controller that runs Betaflight. Only flash a file made for your exact board: press Read from drone, or type <code>version</code> in the CLI tab and look for <code>board_name</code>. The firmware is Betaflight with this one screen added. It has been tested on a simulated drone and simulated goggles, not on a real one yet. Free software under the GPL 3, source on <a href="https://github.com/Jovills/beta-flight-background-text-maker" target="_blank" rel="noopener">GitHub</a>. Not affiliated with Betaflight or HDZero. Your text and pictures stay in your browser.</p>
   </section>
 </main>
 </div>
